@@ -8,6 +8,7 @@ lerna-debug.log*
 .env
 
 auth0Tenant/.config.json
+referenceRepos/*
 
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
