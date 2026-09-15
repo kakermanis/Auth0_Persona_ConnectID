@@ -10,6 +10,18 @@ The following sub-agents are defined in `.claude/agents/`. Delegate implementati
 - The one exception is an explicit, clearly-labeled historical/background log section (e.g. a "conversation" or "decision log" section called out as such) — appending is acceptable there, by design, since its whole purpose is to preserve prior reasoning for context. Everything outside that section must stay current-state-only.
 - A reader with no context on the revision history should be able to read the document top-to-bottom and understand only the current, agreed design — not need to reconcile multiple layers of edits to figure out what's actually true now.
 
+**Each project document has exactly one owner and one job — don't duplicate content across them.** State a conclusion in the document that owns it, then link to it from anywhere else that needs to reference it; never restate the reasoning or the resolved detail in a second document.
+
+| Document | Owner | Scope | Must NOT contain |
+|---|---|---|---|
+| `docs/buildPlan.md` | `project-owner` | Slice sequencing, status, which agents are involved per slice, Definition of Done checklists — high level, links out for detail | Design rationale, conversation history, or resolved-question text — link to the relevant slice design note instead |
+| `docs/sliceNx-design-note.md` (one per slice/sub-slice, e.g. `slice1a-design-note.md`) | `solution-architect` (facilitating whichever agents held the conversation) | The detailed decisions, tradeoffs, and conversation for that one slice | Cross-slice principles that outlive the slice — promote those to `solutionArchitecture.md` instead of leaving the only copy here |
+| `docs/solutionArchitecture.md` | `solution-architect` | The current durable architecture — states what the architecture is, concisely, plus a terse decision log; both the initial high-level direction and the living record of what's actually been built | Re-deriving *why* a decision was made — link to the slice design note that produced it instead of restating its reasoning |
+| `docs/multiAgentDesign.md` | main session / human | Agent team design rationale (why this team shape) | Slice content or architecture content |
+| `docs/KitsuneKollective_PRD.md` | human-authored | Original product requirements and target architecture | Anything `solutionArchitecture.md` has since superseded — note the supersession there rather than editing the PRD to match |
+
+Every document above should open with a one-line header stating its owner and scope (and a "for detailed rationale, see X" pointer where relevant) so this is visible in the file itself, not just remembered.
+
 ### Tier 1 — Strategic
 
 | Agent | File | Purpose |
