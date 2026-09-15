@@ -7,7 +7,7 @@ yarn-error.log*
 lerna-debug.log*
 .env
 
-auth0Tenant/config.json
+auth0Tenant/.config.json
 
 
 # Diagnostic reports (https://nodejs.org/api/report.html)

@@ -49,3 +49,7 @@ Full architecture, diagrams, token schemas, and the MCP tool access-control matr
 
 - [Product Requirements Definition (PRD)](docs/KitsuneKollective_PRD.md) — architecture, token specs, ACR/AMR schema, MCP tool matrix, Inspector Panel
 - [Online Safety Act Summary](docs/online-safety-act-summary.md) — statutory foundations, penalties, and official references
+
+## Agent Team
+
+This project uses a two-tier team of Claude Code sub-agents to manage the build. See [`docs/multiAgentDesign.md`](docs/multiAgentDesign.md) for the design rationale, [`docs/buildPlan.md`](docs/buildPlan.md) for the slice-by-slice build plan, and [`.claude/agents/`](.claude/agents/) for the agent definitions.
