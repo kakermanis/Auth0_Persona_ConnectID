@@ -4,22 +4,43 @@ This is the living source of truth for slice sequencing and status. See [`docs/m
 
 ## Slice 1 — Tier 0: Public Storefront
 
-**Goal:** Browse the online store, view age-appropriate (all-ages) catalog material, complete a mock purchase/checkout. No authentication or age-verification complexity — Tier 0 is frictionless by design.
+**Goal:** Browse the online store and view age-appropriate (all-ages) catalog material with no login required. Checking out and completing a mock purchase requires a logged-in user, so basic Auth0 authentication (login / create account) is in scope here — this is plain identity, not age verification. No age-verification complexity (Persona/ConnectID, step-up ACR levels) belongs in this slice; that starts in Slice 2.
 
 **Status:** Not started
+
+### Slice 1a — Reusable design conversation (before implementation)
+
+Catalog data, checkout, and login are each going to be driven a second time later — by `mcp-server-engineer` in Slice 3c (`search_catalog`, `purchase_r18_item`, and any Tier 1/Tier 2 equivalents) — so the shape of the catalog model, the checkout flow, and the login mechanism needs to be agreed *before* `storefront-engineer` builds it, not retrofitted afterward.
+
+**Participants:** `solution-architect` (facilitates and makes the final call), `mcp-server-engineer`, `storefront-engineer`, `auth0-specialist`. This is a genuine multi-way conversation between these four, not a series of one-off handoffs.
+
+**Questions this conversation must answer:**
+- Where does catalog data live and in what shape, such that both the web UI and an MCP tool can query it without duplicating or diverging logic (e.g. a shared catalog service/module both call, rather than the MCP server re-implementing its own catalog access)?
+- Is checkout a shared backend operation (e.g. a single cart/order API route) that both the storefront UI and an MCP tool call, or does the MCP server need its own checkout path? Prefer one shared operation unless there's a concrete reason to diverge.
+- How does login/authentication work for an MCP-driven session versus a browser session — same Auth0 tenant and token shape, but does the MCP client authenticate a real user account (so a purchase is attributable to the same account a human would use), or does it need a distinct flow? `auth0-specialist` owns this answer.
+- What does this imply for Slice 3c's `purchase_r18_item` and any Tier 0/Tier 1 purchase-equivalent tool now, even though those tools aren't built until later — the point is to not build Slice 1's checkout in a way that has to be reworked when Slice 3c arrives.
+
+**Output:** A short shared design note (appended to this slice or linked from it) stating the agreed shape, before `storefront-engineer` starts building. `solution-architect` signs off that the design is genuinely reusable, not just declared to be.
+
+### Slice 1b — Implementation
+
+**Goal:** Browse the online store and view age-appropriate (all-ages) catalog material with no login required. Checking out and completing a mock purchase requires a logged-in user, so basic Auth0 authentication (login / create account) is in scope here — this is plain identity, not age verification. No age-verification complexity (Persona/ConnectID, step-up ACR levels) belongs in this slice; that starts in Slice 2.
 
 **Agents involved:**
 - `project-owner` — sequences this slice, defines Definition of Done
 - `pokemon-anime-content-specialist` — supplies/approves catalog content (books, plushies, booster packs) and confirms it's genuinely all-ages
-- `storefront-engineer` — builds the catalog browse UI, product pages, cart, and mock checkout flow
-- `testing-strategist` — defines the TDD plan for catalog browsing and checkout before implementation
-- `deployment-manager` — stands up the environment needed to demo this slice
+- `auth0-specialist` — configures basic Auth0 login/sign-up (Universal Login, session handling) so a user can create an account and authenticate before checkout, per the Slice 1a design note; no age-verification Actions, no ACR/AMR, no Persona/ConnectID involvement at this stage
+- `storefront-engineer` — builds the catalog browse UI (no login required), product pages, cart, the login/sign-up entry point at checkout, and the mock checkout flow for authenticated users, per the Slice 1a design note
+- `testing-strategist` — defines the TDD plan for catalog browsing (anonymous), login/sign-up, and checkout (authenticated) before implementation
+- `deployment-manager` — stands up the environment needed to demo this slice, including base Auth0 tenant setup
 
-**Not involved in this slice:** `solution-architect`, `osa-compliance-specialist`, `oauth-oidc-jwt-specialist`, `auth0-specialist`, `persona-specialist`, `connectid-specialist`, `mcp-server-engineer` — Tier 0 has no auth or verification surface, so these agents have nothing to contribute yet.
+**Not involved in this slice:** `osa-compliance-specialist`, `oauth-oidc-jwt-specialist`, `persona-specialist`, `connectid-specialist` — Tier 0 has no age-verification or statutory step-up surface. Basic login is an identity concern, not a compliance one, so the OSA Compliance Specialist and the ACR/AMR contract don't apply until Slice 2. `mcp-server-engineer` does not build MCP tools yet (that's Slice 3c) but has already shaped the reusable design in Slice 1a.
 
 **Definition of Done:**
+- Slice 1a's design note exists and is signed off by `solution-architect`
 - Catalog browsing works with no login required
-- Mock checkout completes end-to-end (no real payment processing needed)
+- A user can create an account and log in via Auth0 before checkout
+- Mock checkout completes end-to-end for an authenticated user (no real payment processing needed)
 - Content is confirmed all-ages appropriate by the Content Specialist
 - Testing Strategist's test plan is satisfied
 
