@@ -6,7 +6,7 @@
     "price": 16.95,
     "category": "books",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/book-manga-flamewing-vol1.png"
+    "imageUrl": "/images/catalog/book-manga-flamewing-vol1.jpeg"
   },
   {
     "id": "book-manga-flamewing-vol2",
@@ -15,7 +15,7 @@
     "price": 16.95,
     "category": "books",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/book-manga-flamewing-vol2.png"
+    "imageUrl": "/images/catalog/book-manga-flamewing-vol2.jpeg"
   },
   {
     "id": "book-artbook-region-atlas",
@@ -24,7 +24,7 @@
     "price": 54.99,
     "category": "books",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/book-artbook-region-atlas.png"
+    "imageUrl": "/images/catalog/book-artbook-region-atlas.jpeg"
   },
   {
     "id": "book-guide-competitive-basics",
@@ -33,7 +33,7 @@
     "price": 22.5,
     "category": "books",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/book-guide-competitive-basics.png"
+    "imageUrl": "/images/catalog/book-guide-competitive-basics.jpeg"
   },
   {
     "id": "book-artbook-anime-key-frames",
@@ -42,7 +42,7 @@
     "price": 48.0,
     "category": "books",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/book-artbook-anime-key-frames.png"
+    "imageUrl": "/images/catalog/book-artbook-anime-key-frames.jpeg"
   },
   {
     "id": "book-encyclopedia-creature-compendium",
@@ -51,7 +51,7 @@
     "price": 39.95,
     "category": "books",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/book-encyclopedia-creature-compendium.png"
+    "imageUrl": "/images/catalog/book-encyclopedia-creature-compendium.jpeg"
   },
   {
     "id": "plushie-emberpup-sleeping",
@@ -60,7 +60,7 @@
     "price": 24.99,
     "category": "plushies",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/plushie-emberpup-sleeping.png"
+    "imageUrl": "/images/catalog/plushie-emberpup-sleeping.jpeg"
   },
   {
     "id": "plushie-emberpup-standing",
@@ -69,7 +69,7 @@
     "price": 24.99,
     "category": "plushies",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/plushie-emberpup-standing.png"
+    "imageUrl": "/images/catalog/plushie-emberpup-standing.jpeg"
   },
   {
     "id": "plushie-tidalfin-mega",
@@ -78,7 +78,7 @@
     "price": 44.0,
     "category": "plushies",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/plushie-tidalfin-mega.png"
+    "imageUrl": "/images/catalog/plushie-tidalfin-mega.jpeg"
   },
   {
     "id": "plushie-leafkit-sitting",
@@ -87,7 +87,7 @@
     "price": 22.99,
     "category": "plushies",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/plushie-leafkit-sitting.png"
+    "imageUrl": "/images/catalog/plushie-leafkit-sitting.jpeg"
   },
   {
     "id": "plushie-sparkmouse-classic",
@@ -96,7 +96,7 @@
     "price": 19.99,
     "category": "plushies",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/plushie-sparkmouse-classic.png"
+    "imageUrl": "/images/catalog/plushie-sparkmouse-classic.jpeg"
   },
   {
     "id": "plushie-nightowlet-sleeping",
@@ -105,7 +105,7 @@
     "price": 27.5,
     "category": "plushies",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/plushie-nightowlet-sleeping.png"
+    "imageUrl": "/images/catalog/plushie-nightowlet-sleeping.jpeg"
   },
   {
     "id": "plushie-boulderback-mini",
@@ -114,7 +114,7 @@
     "price": 14.99,
     "category": "plushies",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/plushie-boulderback-mini.png"
+    "imageUrl": "/images/catalog/plushie-boulderback-mini.jpeg"
   },
   {
     "id": "boosterpack-base-set-reprint",
@@ -123,7 +123,7 @@
     "price": 6.5,
     "category": "boosterPacks",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/boosterpack-base-set-reprint.png"
+    "imageUrl": "/images/catalog/boosterpack-base-set-reprint.jpeg"
   },
   {
     "id": "boosterpack-skyward-tempest",
@@ -132,7 +132,7 @@
     "price": 7.95,
     "category": "boosterPacks",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/boosterpack-skyward-tempest.png"
+    "imageUrl": "/images/catalog/boosterpack-skyward-tempest.jpeg"
   },
   {
     "id": "boosterpack-deepwater-legends",
@@ -141,7 +141,7 @@
     "price": 7.95,
     "category": "boosterPacks",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/boosterpack-deepwater-legends.png"
+    "imageUrl": "/images/catalog/boosterpack-deepwater-legends.jpeg"
   },
   {
     "id": "boosterpack-emberforge-elite",
@@ -150,7 +150,7 @@
     "price": 8.5,
     "category": "boosterPacks",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/boosterpack-emberforge-elite.png"
+    "imageUrl": "/images/catalog/boosterpack-emberforge-elite.jpeg"
   },
   {
     "id": "boosterpack-classic-jumbo",
@@ -159,6 +159,6 @@
     "price": 12.0,
     "category": "boosterPacks",
     "minVerification": "none",
-    "imageUrl": "/images/catalog/boosterpack-classic-jumbo.png"
+    "imageUrl": "/images/catalog/boosterpack-classic-jumbo.jpeg"
   }
 ]
