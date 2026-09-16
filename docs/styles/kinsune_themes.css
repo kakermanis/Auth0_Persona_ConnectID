@@ -1,0 +1,128 @@
+/* ==========================================================================
+   KITSUNE KOLLECTABLES - DESIGN SYSTEM BASELINE
+   ========================================================================== */
+
+:root {
+  /* --- Light Theme (Parchment & Crimson) --- */
+  --bg-primary: #F5F5F0;        /* Parchment background */
+  --bg-surface: #FFFFFF;        /* Clean card/modal surface */
+  --text-primary: #2A2A2A;      /* Charcoal main text */
+  --text-secondary: #66665E;    /* Soft muted text */
+  --accent-crimson: #D81D1D;    /* Signature Japanese Crimson */
+  --border-color: #E2E2D8;      /* Light parchment border */
+  --graphics-black: #000000;    /* Ink Black */
+  
+  /* Layout & UI Variables */
+  --card-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-heading: 'Cinzel', 'Noto Serif JP', Georgia, serif;
+}
+
+[data-theme="dark"] {
+  /* --- Dark Theme (Obsidian & Crimson) --- */
+  --bg-primary: #1A1A1A;        /* Obsidian main background */
+  --bg-surface: #242424;        /* Dark Charcoal card surface */
+  --text-primary: #E8E8E0;      /* Cream text */
+  --text-secondary: #9E9E96;    /* Soft muted cream text */
+  --accent-crimson: #D81D1D;    /* Signature Japanese Crimson */
+  --border-color: #333333;      /* Subtle dark border */
+  --graphics-black: #000000;    
+  
+  --card-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+}
+
+/* --- Global Reset & Base Setup --- */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  line-height: 1.6;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+/* --- Typography --- */
+h1, h2, h3, h4, .brand-font {
+  font-family: var(--font-heading);
+  color: var(--text-primary);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+a {
+  color: var(--accent-crimson);
+  text-decoration: none;
+  transition: opacity 0.2s ease;
+}
+
+a:hover {
+  opacity: 0.85;
+}
+
+/* --- Cards & Containers --- */
+.card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 1.5rem;
+  box-shadow: var(--card-shadow);
+  transition: background-color 0.3s ease, border-color 0.3s ease;
+}
+
+/* --- Buttons & UI Elements --- */
+.btn-primary {
+  background-color: var(--accent-crimson);
+  color: #FFFFFF;
+  border: none;
+  padding: 0.75rem 1.5rem;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s ease, transform 0.1s ease;
+}
+
+.btn-primary:hover {
+  opacity: 0.9;
+}
+
+.btn-outline {
+  background-color: transparent;
+  color: var(--text-primary);
+  border: 1px solid var(--text-primary);
+  padding: 0.75rem 1.5rem;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* --- Age Gate Badges (16+ / 18+) --- */
+.badge-age {
+  background-color: var(--accent-crimson);
+  color: #FFFFFF;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--radius-sm);
+  display: inline-block;
+  letter-spacing: 0.05em;
+}
+
+/* --- Minimalist Footer Integration --- */
+.site-footer {
+  background-color: var(--bg-surface);
+  border-top: 1px solid var(--border-color);
+  padding: 4rem 2rem;
+  margin-top: 4rem;
+  /* Integrate your generated minimalist wave/blossom graphic */
+  background-image: url('/path-to-your/footer-waves-blossoms.png');
+  background-repeat: no-repeat;
+  background-position: bottom right;
+  background-size: contain;
+}
