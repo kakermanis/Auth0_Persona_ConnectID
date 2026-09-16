@@ -98,31 +98,44 @@ This slice is intentionally lightweight, per explicit human direction: Slice 1a'
 
 **Goal:** Two steps — first, gate a single Lounge route behind 16+ verification; then build out the mock community board/groups/posting experience behind that gate.
 
-**Status:** Not started — no longer blocked, since Slice 1 is done.
+**Status:** In progress — design conversation starting.
 
-### Slice 2a — Route gate only
+### Slice 2a-i — Design conversation (before implementation)
+
+**Status:** In progress.
+
+Slice 2a introduces real age-verification for the first time (ACR/AMR/scope contract, Persona/ConnectID integration). The compliance and protocol shape must be agreed before `storefront-engineer`, `testing-strategist`, and `deployment-manager` proceed to implementation, not retrofitted afterward.
+
+**Participants:** `solution-architect` (facilitates, reviews, final call), `oauth-oidc-jwt-specialist` (defines ACR/AMR/scope contract), `auth0-specialist` (implements per the design), `osa-compliance-specialist` (states s 63C/63D/63DB acceptance criteria), `persona-specialist` (hosted-UI options for 16+ verification), `connectid-specialist` (hosted-UI options for 16+ verification, s 63DB non-government-alternative compliance).
+
+**Topics to be covered:** ACR/AMR/scope contract for 16+ verification; step-up flow shape and token refresh; Persona and ConnectID integration trade-offs and selection criteria; Post-Login Action implementation; s 63C/63D/63DB statutory compliance bridge; route guard implementation strategy.
+
+**Output:** `docs/slice2a-design-note.md`, signed off by `solution-architect` and the human reviewer. Must include final compliance sign-off from `osa-compliance-specialist`.
+
+### Slice 2a-ii — Implementation (route gate only)
+
+**Status:** Blocked until `docs/slice2a-design-note.md` exists and is reviewed.
 
 **Agents involved:**
-- `project-owner` — sequences this sub-slice
-- `oauth-oidc-jwt-specialist` — defines the ACR/AMR/scope contract for this gate
-- `solution-architect` — signs off the technical shape of the step-up flow
-- `osa-compliance-specialist` — states s 63C/63D/63DB acceptance criteria for this gate
-- `auth0-specialist` — builds the Post-Login Action redirect and back-channel check
-- `persona-specialist` + `connectid-specialist` — provide the Persona/ConnectID hosted-UI options (s 63DB non-government-alternative requirement); escalate disagreements to `solution-architect`
+- `project-owner` — sequences this sub-slice (unblocked once design note exists)
+- `auth0-specialist` — builds the Post-Login Action redirect and back-channel check, per design note
+- `persona-specialist` + `connectid-specialist` — deliver hosted-UI per design note decisions
 - `storefront-engineer` — implements the `/lounge` route guard and middleware check
 - `testing-strategist` — test plan for the step-up flow
 - `deployment-manager` — updates environment config for Auth0 tenant + Persona/ConnectID secrets
 
-**Definition of Done (2a):**
+**Definition of Done (2a-ii):**
 - Unauthenticated/unverified user hitting `/lounge` is redirected to step-up verification
 - Verified user reaches `/lounge` with correct scopes on their token
-- `solution-architect` + `osa-compliance-specialist` jointly sign off compliance
+- `solution-architect` + `osa-compliance-specialist` jointly sign off compliance (design note review stage)
 
 ### Slice 2b — Community content
 
+**Status:** Not started (blocked until Slice 2a-ii implementation is complete).
+
 **Agents involved:**
 - `pokemon-anime-content-specialist` — supplies mock community content, confirms it's appropriately Tier 1
-- `storefront-engineer` — builds the board/groups/posting UI and API routes behind the existing gate
+- `storefront-engineer` — builds the board/groups/posting UI and API routes behind the existing gate (from Slice 2a-ii)
 - `testing-strategist` — test plan for community feature behavior
 - `project-owner` — sequences and confirms Definition of Done
 
