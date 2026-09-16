@@ -23,7 +23,7 @@ export default function CatalogPage() {
   return (
     <main className="mx-auto max-w-5xl p-8">
       <header className="mb-8">
-        <h1 className="text-3xl font-semibold">Kitsune Kollectables — Catalog</h1>
+        <h1 className="text-3xl font-semibold">Currently Available!</h1>
       </header>
 
       {items.length === 0 ? (

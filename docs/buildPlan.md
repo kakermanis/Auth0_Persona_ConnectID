@@ -4,6 +4,19 @@
 
 This is the living source of truth for slice sequencing and status. See [`docs/multiAgentDesign.md`](multiAgentDesign.md) for the agent team's design rationale — that document should not need to change as slices progress; this one will.
 
+## Known Issues / Deferred Items
+
+Issues and gaps encountered during implementation, intentionally deferred or not yet investigated. Each entry notes the slice it surfaced in and its status.
+
+- **Dark-theme-only hydration mismatch warnings on the home page** (Slice 1.5)
+  - *Symptom:* React hydration mismatch warnings/errors appear in the console when the user switches to Dark theme — they do NOT appear in Light theme.
+  - *Root cause (hypothesis):* The home page has a theme-aware `LogoSwapper` component that conditionally renders different images (`logo-dark.jpeg` vs. `logo-light.jpeg`) based on the theme. The mismatch occurs because: (1) `layout.tsx` hardcodes `data-theme="light"` on the server-rendered `<html>` element as the default; (2) an inline `THEME_INIT_SCRIPT` runs synchronously in `<head>` before hydration, reading localStorage and updating the `data-theme` attribute if the user has saved "dark"; (3) this pre-hydration DOM mutation causes React to detect a mismatch: the server rendered Light theme + `logo-light.jpeg`, but the DOM now reads as Dark theme, so React expects `logo-dark.jpeg` to be hydrated; (4) Light theme avoids this because the server default (light) matches the most common no-override case, so there's no pre-hydration DOM mutation for that path.
+  - *Status:* Accepted as a known, documented gap. The hydration works correctly functionally (the right theme and image are shown); the warnings are cosmetic and only appear during dark-theme transitions. A full fix would require either server-side theme detection on page load, or using `suppressHydrationWarning` on affected components — deferred to a future refinement slice. Human has confirmed this is acceptable for now.
+
+- **Catalog hot-reload endpoint not picking up image filename changes** (Slice 1.5)
+  - *Symptom:* `POST /api/catalog/reload` endpoint (documented in `storefront/app/api/catalog/reload/route.ts`) does not work as expected. When catalog image filenames are updated, a curl call to `http://localhost:3000/api/catalog/reload` does not reflect the changes; manual dev server restart is required instead.
+  - *Status:* Not yet investigated. Deferred for later debugging and fix.
+
 ## Slice 1 — Tier 0: Public Storefront
 
 **Goal:** Browse the online store and view age-appropriate (all-ages) catalog material with no login required. Checkout and completing a mock purchase requires a logged-in user (plain identity, not age verification). No age-verification complexity belongs in this slice; that starts in Slice 2.
@@ -51,7 +64,7 @@ Catalog data, checkout, and login are each going to be driven a second time late
 
 **Goal:** Apply UI/visual/styling polish on top of Slice 1's working storefront functionality — header navigation and icons, catalog/detail imagery, post-add-to-cart flow, cart thumbnails, a mock payment page with a seam for future CIBA integration, site-wide light/dark theming, and branding/footer imagery. No new functional scope — Slice 1's Definition of Done already covers browsing, login, cart, and checkout mechanics.
 
-**Status:** Done — all Definition of Done items met. One known issue documented below.
+**Status:** Done — all Definition of Done items met. See Known Issues / Deferred Items for one documented gap.
 
 This slice is intentionally lightweight, per explicit human direction: Slice 1a's full design-conversation-and-review process was too much overhead for work of this size, so most items here go straight to `storefront-engineer` without a dedicated design sub-slice. Two items have real design implications and need a quick `solution-architect` sanity check before `storefront-engineer` proceeds unilaterally — see below. This does not warrant a 1.5a/1.5b split; it's a single flagged pre-check within one slice.
 
@@ -79,20 +92,6 @@ This slice is intentionally lightweight, per explicit human direction: Slice 1a'
 - [x] Checkout includes a mock payment page with a placeholder seam for a future CIBA call
 - [x] Site-wide light/dark theming is applied, with a theme-toggle icon in the header between the Cart and Account/Login icons
 - [x] Logo and footer branding assets are in place in the header and page footer
-
-**Known Issues:**
-
-**Dark-theme-only hydration mismatch warnings on the home page**
-
-*Symptom:* React hydration mismatch warnings/errors appear in the console when the user switches to Dark theme — they do NOT appear in Light theme.
-
-*Root cause (hypothesis):* The home page has a theme-aware `LogoSwapper` component that conditionally renders different images (`logo-dark.jpeg` vs. `logo-light.jpeg`) based on the theme. The mismatch occurs because:
-1. `layout.tsx` hardcodes `data-theme="light"` on the server-rendered `<html>` element as the default
-2. An inline `THEME_INIT_SCRIPT` runs synchronously in `<head>` before hydration, reading localStorage and updating the `data-theme` attribute if the user has saved "dark"
-3. This pre-hydration DOM mutation causes React to detect a mismatch: the server rendered Light theme + `logo-light.jpeg`, but the DOM now reads as Dark theme, so React expects `logo-dark.jpeg` to be hydrated
-4. Light theme avoids this because the server default (light) matches the most common no-override case, so there's no pre-hydration DOM mutation for that path — no mismatch is detected
-
-*Resolution:* Explicitly accepted as a known, documented gap as of Slice 1.5 — not a blocker for completion. The hydration works correctly functionally (the right theme and image are shown); the warnings are cosmetic and only appear during dark-theme transitions. A full fix would require either server-side theme detection on page load, or using `suppressHydrationWarning` on affected components — both are deferred to a future refinement slice. The human has confirmed this is acceptable for now.
 
 ## Slice 2 — Tier 1: Community Fan Lounge
 

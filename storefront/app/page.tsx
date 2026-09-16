@@ -15,7 +15,7 @@ export default function Home() {
           href="/catalog"
           className="rounded-full bg-foreground text-background px-6 py-3 font-medium"
         >
-          Browse the catalog
+          Browse the store
         </Link>
       </main>
     </div>
