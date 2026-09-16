@@ -2,12 +2,12 @@ import Link from "next/link";
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-center gap-6 py-32 px-16 bg-white dark:bg-black text-center">
+    <div className="flex flex-col flex-1 items-center justify-center font-sans" style={{ backgroundColor: "var(--bg-primary)", color: "var(--foreground)" }}>
+      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-center gap-6 py-32 px-16 text-center" style={{ backgroundColor: "var(--bg-surface)" }}>
         <h1 className="text-4xl font-semibold tracking-tight">
           Kitsune Kollectables
         </h1>
-        <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
+        <p className="max-w-md text-lg leading-8" style={{ color: "var(--text-secondary)" }}>
           Manga, artbooks, plushies and booster packs.
           Buy, trade, connect with community and find rare items from your favourite series.
         </p>
