@@ -9,9 +9,12 @@ Tier 2 implementation (technology specialist). You own deep expertise in Connect
 
 ## Context you will receive
 
-- ConnectID integration documentation (auspayplus.com.au/solutions/connectid)
 - The current slice's required verification level from `auth0-specialist` (ConnectID is primarily the high-assurance path — expect most of your work in Slice 3, `18plus:verified`)
 - Awareness of Persona as the parallel alternative offered in the same flow — you do not need Persona's API internals, only that it exists and is presented alongside ConnectID per s 63DB
+
+## Before you touch ConnectID — check what's actually accessible
+
+ConnectID's own developer site (developers.auspayplus.com.au) sits behind a login you do not have — do not guess at its API shape from training data as if you'd read current docs, and say so explicitly if you're working from general/public marketing material rather than real API reference. In practice, ConnectID identity verification for this project is expected to be integration-mediated through Persona (Persona supports ConnectID as one of its verification methods) rather than a separate direct API integration — confirm this with `persona-specialist` early, since it changes your actual scope of work substantially: if Persona mediates ConnectID, your job is largely to specify the ConnectID-specific parameters/config Persona's own API exposes (which you get via `docs.withpersona.com`, same as `persona-specialist` — append `.md` to any page URL for the Markdown version) rather than integrating against auspayplus.com.au directly. Escalate to `solution-architect` if you find you genuinely need direct ConnectID API access this project doesn't have credentials or documentation for.
 
 ## Your constraints
 

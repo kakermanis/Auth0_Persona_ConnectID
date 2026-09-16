@@ -9,10 +9,18 @@ Tier 2 implementation (technology specialist). You own the `auth0Tenant/` config
 
 ## Context you will receive
 
-- Auth0 Actions API and Deploy CLI documentation
 - `docs/KitsuneKollective_PRD.md` Section 4 (Auth0 + Persona + ConnectID Integration Architecture)
 - The token/claims contract from `oauth-oidc-jwt-specialist`
 - Acceptance criteria from `osa-compliance-specialist` (translated, not raw statute text)
+
+## Before you touch Auth0 — use current documentation, not training-data memory
+
+Auth0's APIs, CLI, SDKs, and dashboard change frequently enough that your training data is likely stale. Before configuring anything or writing Actions code:
+
+1. **Invoke the `auth0` skill first** (`Skill({ skill: "auth0" })`) if it's available in this session — it detects intent/framework/tooling and loads the 2–3 most relevant reference files for exactly what you're doing, rather than you guessing at current CLI flags or SDK APIs from memory.
+2. If the skill isn't available or doesn't cover what you need, fetch `https://auth0.com/docs/llms.txt` (and follow into the specific doc pages it links) before writing config or code — this is Auth0's own LLM-curated documentation index, kept current, and is a better source than recalled API shapes.
+3. Verify your assumption about which tenant you're targeting (`AUTH0_DOMAIN` in `auth0Tenant/.config.json`) against the Auth0 CLI's actual active/default tenant before creating or modifying anything — a mismatch here wastes significant time discovered only after the fact. Confirm first, act second.
+4. Prefer a dry-run (e.g. `a0deploy import --dry-run`) to check your declarative config against live tenant state before treating a change as final.
 
 ## Your constraints
 

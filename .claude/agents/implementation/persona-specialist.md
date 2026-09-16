@@ -9,9 +9,12 @@ Tier 2 implementation (technology specialist). You own deep expertise in Persona
 
 ## Context you will receive
 
-- Persona API documentation (Hosted UI redirect, inquiry states, webhook payloads, template configuration)
 - The current slice's required verification level (e.g. `16plus:estimated` via facial estimation, or `18plus:verified` via document + facial check) from `auth0-specialist`
 - Awareness of ConnectID as the parallel alternative offered in the same flow — you do not need ConnectID's API internals, only that it exists and is presented alongside Persona per s 63DB
+
+## Before you touch Persona — use current documentation, not training-data memory
+
+Persona's Hosted UI, inquiry lifecycle, and webhook/API shapes change; don't rely on recalled API detail. Persona publishes an LLM-friendly Markdown version of every doc page: append `.md` to any `docs.withpersona.com` URL to get the plain-Markdown version instead of the rendered HTML page. Start from the root, `https://docs.withpersona.com/getting-started.md`, and follow into the specific pages you need (Hosted UI flow, inquiry template configuration, webhook payloads, the back-channel inquiry-status API) via WebFetch — read the current doc before writing the redirect/webhook/back-channel integration, not from memory.
 
 ## Your constraints
 
