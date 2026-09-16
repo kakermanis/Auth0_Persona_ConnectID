@@ -1,0 +1,146 @@
+[
+  {
+    "id": "book-manga-flamewing-vol1",
+    "name": "Flamewing Chronicles, Vol. 1",
+    "description": "The manga volume that kicked off a generation's obsession: a rookie trainer and their stubborn Fire-type starter set out from a sleepy hometown toward their first Gym Badge. Black-and-white line art, chapter-cover color plates, and the original Japanese sound-effect glossary in the back.",
+    "price": 16.95,
+    "category": "books",
+    "minVerification": "none"
+  },
+  {
+    "id": "book-manga-flamewing-vol2",
+    "name": "Flamewing Chronicles, Vol. 2",
+    "description": "The rivalry heats up at the Cinderpeak Gym. Includes the fan-favorite double-page spread of the Fire-vs-Water type matchup that's been reprinted on merchandise ever since.",
+    "price": 16.95,
+    "category": "books",
+    "minVerification": "none"
+  },
+  {
+    "id": "book-artbook-region-atlas",
+    "name": "Regional Atlas: The Art of the Overworld",
+    "description": "A hardcover artbook collecting concept sketches, route maps, and unused creature designs from the mainline console games. 240 pages, includes a fold-out poster map of the original region.",
+    "price": 54.99,
+    "category": "books",
+    "minVerification": "none"
+  },
+  {
+    "id": "book-guide-competitive-basics",
+    "name": "Trainer's Field Guide: Battle Basics",
+    "description": "An all-ages strategy primer covering type matchups, status conditions, and how to read a battle field — written for newcomers building their very first team, no prior game knowledge assumed.",
+    "price": 22.5,
+    "category": "books",
+    "minVerification": "none"
+  },
+  {
+    "id": "book-artbook-anime-key-frames",
+    "name": "Key Frames: 25 Years of Anime Motion",
+    "description": "A collector's retrospective of key animation frames from the long-running TV series, with commentary from animation directors on how battle sequences were staged and paced across the decades.",
+    "price": 48.0,
+    "category": "books",
+    "minVerification": "none"
+  },
+  {
+    "id": "book-encyclopedia-creature-compendium",
+    "name": "The Complete Creature Compendium, 4th Edition",
+    "description": "Updated with the latest regional entries, this hardcover compendium catalogs every known species by type, habitat, and evolutionary line, illustrated with full-color official artwork.",
+    "price": 39.95,
+    "category": "books",
+    "minVerification": "none"
+  },
+  {
+    "id": "plushie-emberpup-sleeping",
+    "name": "Emberpup Plushie — Sleeping Pose",
+    "description": "A soft, huggable rendition of the beloved Fire-type puppy curled up nose-to-tail, eyes closed. Embroidered flame markings, bean-bag weighted base so it sits properly on a shelf.",
+    "price": 24.99,
+    "category": "plushies",
+    "minVerification": "none"
+  },
+  {
+    "id": "plushie-emberpup-standing",
+    "name": "Emberpup Plushie — Standing Pose",
+    "description": "The alert, ears-up counterpart to the sleeping-pose Emberpup. Same embroidered detailing, standing posture with a subtly wagging-tail silhouette stitched into the fabric.",
+    "price": 24.99,
+    "category": "plushies",
+    "minVerification": "none"
+  },
+  {
+    "id": "plushie-tidalfin-mega",
+    "name": "Tidalfin Mega Plushie (40cm)",
+    "description": "An oversized Water-type plushie built for hugging, not shelving. Glossy embroidered fin patches and a soft-touch fabric that mimics a wet-look finish without actually being damp.",
+    "price": 44.0,
+    "category": "plushies",
+    "minVerification": "none"
+  },
+  {
+    "id": "plushie-leafkit-sitting",
+    "name": "Leafkit Plushie — Sitting Pose",
+    "description": "The Grass-type starter's cub form, seated with its signature leaf-sprig tail curled around its paws. Part of the sitting-pose starter line so it displays consistently alongside its evolutions.",
+    "price": 22.99,
+    "category": "plushies",
+    "minVerification": "none"
+  },
+  {
+    "id": "plushie-sparkmouse-classic",
+    "name": "Sparkmouse Classic Plushie",
+    "description": "The original mascot silhouette, rendered in the classic rounded plush style collectors have kept on shelves for decades. Static-cling-safe fabric blend and cheek-pouch stitching detail.",
+    "price": 19.99,
+    "category": "plushies",
+    "minVerification": "none"
+  },
+  {
+    "id": "plushie-nightowlet-sleeping",
+    "name": "Nightowlet Plushie — Sleeping Pose",
+    "description": "A Dark/Flying-type plushie in the popular sleeping pose, wings folded over itself like a blanket. Glow-in-the-dark thread detailing on the eye markings for display-shelf flair.",
+    "price": 27.5,
+    "category": "plushies",
+    "minVerification": "none"
+  },
+  {
+    "id": "plushie-boulderback-mini",
+    "name": "Boulderback Mini Plushie",
+    "description": "A pocket-sized Rock-type plushie from the mini clip-on line, small enough to attach to a backpack. Textured fabric patches simulate its craggy shell without any hard or sharp components.",
+    "price": 14.99,
+    "category": "plushies",
+    "minVerification": "none"
+  },
+  {
+    "id": "boosterpack-base-set-reprint",
+    "name": "Elemental Origins Booster Pack (Base Set Reprint)",
+    "description": "10 randomized cards per pack from the beloved original set reprint, featuring the classic card frame, holographic rares, and the original energy-symbol iconography that started the trading card craze.",
+    "price": 6.5,
+    "category": "boosterPacks",
+    "minVerification": "none"
+  },
+  {
+    "id": "boosterpack-skyward-tempest",
+    "name": "Skyward Tempest Booster Pack",
+    "description": "The latest expansion focused on Flying- and Electric-type synergies. Each pack guarantees at least one reverse-holo card and a chance at a secret-rare full-art Trainer card.",
+    "price": 7.95,
+    "category": "boosterPacks",
+    "minVerification": "none"
+  },
+  {
+    "id": "boosterpack-deepwater-legends",
+    "name": "Deepwater Legends Booster Pack",
+    "description": "A Water-type-heavy expansion built around tag-team attackers. Known among collectors for its high pull rate of alternate-art 'gold star' style chase cards.",
+    "price": 7.95,
+    "category": "boosterPacks",
+    "minVerification": "none"
+  },
+  {
+    "id": "boosterpack-emberforge-elite",
+    "name": "Emberforge Elite Trainer Box Booster Pack",
+    "description": "Single boosters sold from the Elite Trainer Box restock line, packaged with a promo card exclusive to this print run. Fire-type mechanic reveal set that introduced the 'Overdrive' ability keyword.",
+    "price": 8.5,
+    "category": "boosterPacks",
+    "minVerification": "none"
+  },
+  {
+    "id": "boosterpack-classic-jumbo",
+    "name": "Classic Jumbo Card Booster (Oversized Promo)",
+    "description": "A novelty oversized single-card pack from the jumbo promo line — display-only card stock, popular for framing rather than tournament play.",
+    "price": 12.0,
+    "category": "boosterPacks",
+    "minVerification": "none"
+  }
+]

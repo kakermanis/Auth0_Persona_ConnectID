@@ -1,0 +1,38 @@
+{
+  "name": "Kitsune Kollectables Storefront",
+  "description": "Slice 1b basic login/sign-up gating checkout. No age-verification/ACR/AMR - see Slice 2+.",
+  "app_type": "regular_web",
+  "is_first_party": true,
+  "oidc_conformant": true,
+  "custom_login_page_on": true,
+  "cross_origin_authentication": false,
+  "sso_disabled": false,
+  "is_token_endpoint_ip_header_trusted": false,
+  "callbacks": [
+    "http://localhost:3000/auth/callback"
+  ],
+  "allowed_logout_urls": [
+    "http://localhost:3000"
+  ],
+  "allowed_origins": [
+    "http://localhost:3000"
+  ],
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "jwt_configuration": {
+    "alg": "RS256",
+    "secret_encoded": false
+  },
+  "refresh_token": {
+    "expiration_type": "non-expiring",
+    "leeway": 0,
+    "infinite_token_lifetime": true,
+    "infinite_idle_token_lifetime": true,
+    "token_lifetime": 2592000,
+    "idle_token_lifetime": 1296000,
+    "rotation_type": "non-rotating"
+  },
+  "client_metadata": {}
+}

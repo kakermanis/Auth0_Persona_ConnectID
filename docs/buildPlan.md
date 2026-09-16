@@ -8,7 +8,7 @@ This is the living source of truth for slice sequencing and status. See [`docs/m
 
 **Goal:** Browse the online store and view age-appropriate (all-ages) catalog material with no login required. Checkout and completing a mock purchase requires a logged-in user (plain identity, not age verification). No age-verification complexity belongs in this slice; that starts in Slice 2.
 
-**Status:** In progress — Slice 1a (design) is done and signed off; Slice 1b (implementation) has not started.
+**Status:** Done — Slice 1a (design) and Slice 1b (implementation) are both complete; all Definition of Done items met.
 
 ### Slice 1a — Reusable design conversation (before implementation)
 
@@ -24,6 +24,8 @@ Catalog data, checkout, and login are each going to be driven a second time late
 
 ### Slice 1b — Implementation
 
+**Status:** Done. All Definition of Done items below are met and independently verified — see `docs/slice1b-test-plan.md` (testing sign-off) and `docs/slice1b-catalog-content-note.md` (content sign-off).
+
 **Goal:** Same as Slice 1 above.
 
 **Agents involved:**
@@ -37,19 +39,19 @@ Catalog data, checkout, and login are each going to be driven a second time late
 **Not involved in this slice:** `oauth-oidc-jwt-specialist`, `persona-specialist`, `connectid-specialist` — no age-verification/step-up surface until Slice 2. `mcp-server-engineer` does not build tools yet (Slice 3c) but already shaped the reusable design in Slice 1a. `osa-compliance-specialist` does not review Slice 1b — its one required sign-off happened during Slice 1a's review and is recorded there.
 
 **Definition of Done:**
-- Slice 1a's design note exists and is signed off by `solution-architect` — done, see `docs/slice1a-design-note.md`
-- Catalog browsing works with no login required (Tier 0-only)
-- A catalog-reload endpoint exists so content edits are visible without a server restart
-- A user can create an account and log in via Auth0 before checkout, with a consistent `userId` across connections
-- A user can add items to a persistent, per-user cart and check out; mock checkout completes end-to-end for an authenticated user
-- Content is confirmed all-ages appropriate by the Content Specialist, with Tier 0 status explicitly authored per the agreed convention
-- Testing Strategist's test plan is satisfied, including the documented idempotency-gap test case (see `docs/slice1a-design-note.md`)
+- [x] Slice 1a's design note exists and is signed off by `solution-architect` — see `docs/slice1a-design-note.md`
+- [x] Catalog browsing works with no login required (Tier 0-only)
+- [x] A catalog-reload endpoint exists so content edits are visible without a server restart
+- [x] A user can create an account and log in via Auth0 before checkout, with a consistent `userId` across connections — verified end-to-end via real Universal Login round-trip
+- [x] A user can add items to a persistent, per-user cart and check out; mock checkout completes end-to-end for an authenticated user
+- [x] Content is confirmed all-ages appropriate by the Content Specialist, with Tier 0 status explicitly authored per the agreed convention — see `docs/slice1b-catalog-content-note.md`
+- [x] Testing Strategist's test plan is satisfied, including the documented idempotency-gap test case — see `docs/slice1b-test-plan.md`'s gating verdict (47/47 tests passing, independently re-verified)
 
 ## Slice 2 — Tier 1: Community Fan Lounge
 
 **Goal:** Two steps — first, gate a single Lounge route behind 16+ verification; then build out the mock community board/groups/posting experience behind that gate.
 
-**Status:** Not started (blocked on Slice 1)
+**Status:** Not started — no longer blocked, since Slice 1 is done.
 
 ### Slice 2a — Route gate only
 
