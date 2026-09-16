@@ -6,6 +6,7 @@ yarn-debug.log*
 yarn-error.log*
 lerna-debug.log*
 .env
+.DS_Store
 
 auth0Tenant/.config.json
 referenceRepos/*

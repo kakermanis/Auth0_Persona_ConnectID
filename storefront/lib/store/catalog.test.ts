@@ -143,3 +143,25 @@ test("hierarchy is one-directional: 18plus_verified satisfies everything, 16plus
   assert.equal(isItemAllowed(FIXTURE_ITEMS[5] as never, { tier1: "16plus_verified" }), false); // t2 needs 18plus_verified
   assert.equal(isItemAllowed(FIXTURE_ITEMS[5] as never, { tier2: "18plus_verified" }), true);
 });
+
+test("every item in the real catalog.json has a non-empty imageUrl (Slice 1.5, docs/slice1_5-notes.md Decision 1 — required, not optional)", async () => {
+  __resetCatalogPathForTests(); // point back at the real on-disk catalog.json for this one test
+  const items = listCatalogItems({});
+  assert.ok(items.length > 0, "expected the real catalog to contain items");
+  for (const item of items) {
+    assert.equal(
+      typeof item.imageUrl,
+      "string",
+      `catalog item ${item.id} is missing imageUrl`,
+    );
+    assert.ok(
+      item.imageUrl.trim().length > 0,
+      `catalog item ${item.id} has an empty imageUrl`,
+    );
+    assert.ok(
+      item.imageUrl.startsWith("/"),
+      `catalog item ${item.id}'s imageUrl ("${item.imageUrl}") must be root-relative`,
+    );
+  }
+  __setCatalogPathForTests(fixturePath); // restore the fixture override for subsequent tests
+});

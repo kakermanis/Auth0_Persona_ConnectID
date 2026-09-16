@@ -21,7 +21,6 @@ export function LogoSwapper() {
       height={36}
       className="rounded-full object-cover w-9 h-9"
       priority
-      suppressHydrationWarning
     />
   );
 }

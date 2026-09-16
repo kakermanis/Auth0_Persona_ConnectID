@@ -1,26 +1,61 @@
 @import "tailwindcss";
 
+/*
+ * Light/dark theme variables, adapted from docs/styles/kinsune_themes.css
+ * for this app's existing Tailwind v4 `@theme inline` setup (Slice 1.5,
+ * requirement #3/#9 in docs/buildPlan.md). The switching mechanism itself
+ * (a `data-theme` attribute on <html> + localStorage persistence) is
+ * adapted from docs/styles/kinsune_theme_switcher.js's approach — see
+ * components/ThemeScript.tsx and components/ThemeToggle.tsx for the
+ * Next.js App Router version of that logic.
+ *
+ * Kept the existing --background/--foreground variable names (used
+ * elsewhere as bg-foreground/text-background utility classes already in
+ * this codebase) as aliases onto the new palette, rather than renaming
+ * them and touching every existing component.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg-primary: #f5f5f0; /* Parchment background */
+  --bg-surface: #ffffff; /* Clean card/modal surface */
+  --text-primary: #2a2a2a; /* Charcoal main text */
+  --text-secondary: #66665e; /* Soft muted text */
+  --accent-crimson: #d81d1d; /* Signature Japanese Crimson */
+  --border-color: #e2e2d8; /* Light parchment border */
+
+  --background: var(--bg-primary);
+  --foreground: var(--text-primary);
+}
+
+[data-theme="dark"] {
+  --bg-primary: #1a1a1a; /* Obsidian main background */
+  --bg-surface: #242424; /* Dark charcoal card surface */
+  --text-primary: #e8e8e0; /* Cream text */
+  --text-secondary: #9e9e96; /* Soft muted cream text */
+  --accent-crimson: #d81d1d;
+  --border-color: #333333;
+
+  --background: var(--bg-primary);
+  --foreground: var(--text-primary);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--bg-surface);
+  --color-border: var(--border-color);
+  --color-crimson: var(--accent-crimson);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+/* Apply theme immediately on load to prevent flash, then allow transitions on user toggle */
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+/* Only animate theme transitions after initial load (class added by client-side toggle) */
+html.theme-transitioning body {
+  transition: background-color 0.2s ease, color 0.2s ease;
 }

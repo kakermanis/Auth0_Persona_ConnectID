@@ -1,113 +1,157 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import Image from "next/image";
+import { useRouter, usePathname } from "next/navigation";
+import { useUser } from "@auth0/nextjs-auth0/client";
+import { useCart } from "@/lib/useCart";
 import type { CartItem } from "@/lib/store/types";
 
-type LoadState = "loading" | "unauthenticated" | "loaded" | "error";
+type LoadState = "loading" | "loaded" | "error";
+
+interface DisplayCartItem extends CartItem {
+  imageUrl?: string;
+}
 
 export function CartView() {
-  const [items, setItems] = useState<CartItem[]>([]);
+  const [displayItems, setDisplayItems] = useState<DisplayCartItem[]>([]);
   const [state, setState] = useState<LoadState>("loading");
-  const [checkoutStatus, setCheckoutStatus] = useState<string | null>(null);
+  const [imagesByItemId, setImagesByItemId] = useState<Record<string, string>>({});
   const router = useRouter();
+  const pathname = usePathname();
+  const { user, isLoading: userLoading } = useUser();
+  const { cartItems, anonymousItems, loading: cartLoading, error: cartError } = useCart();
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const res = await fetch("/api/cart");
-      if (cancelled) return;
-      if (res.status === 401) {
-        setState("unauthenticated");
+
+    async function loadCart() {
+      if (userLoading || cartLoading) {
+        setState("loading");
         return;
       }
-      if (!res.ok) {
-        setState("error");
-        return;
+
+      try {
+        // Determine which cart to display
+        const items = user ? cartItems : anonymousItems.map((item) => ({
+          catalogItemId: item.catalogItemId,
+          name: "", // We'll fill this in after catalog lookup
+          price: 0,
+          quantity: item.quantity,
+          addedAt: new Date().toISOString(),
+        })) as CartItem[];
+
+        // Load catalog to get images and names for anonymous items
+        const catalogRes = await fetch("/api/catalog");
+        if (cancelled) return;
+
+        if (!catalogRes.ok) {
+          setState("error");
+          return;
+        }
+
+        const catalogData = await catalogRes.json();
+        const imageMap: Record<string, string> = {};
+        const itemMap: Record<string, { name: string; price: number; imageUrl: string }> = {};
+
+        for (const catalogItem of catalogData.items ?? []) {
+          imageMap[catalogItem.id] = catalogItem.imageUrl;
+          itemMap[catalogItem.id] = {
+            name: catalogItem.name,
+            price: catalogItem.price,
+            imageUrl: catalogItem.imageUrl,
+          };
+        }
+
+        if (!cancelled) {
+          setImagesByItemId(imageMap);
+
+          // If anonymous, fill in names and prices from catalog
+          if (!user && anonymousItems.length > 0) {
+            const enrichedItems = anonymousItems.map((item) => {
+              const catalogInfo = itemMap[item.catalogItemId];
+              return {
+                catalogItemId: item.catalogItemId,
+                name: catalogInfo?.name ?? "Unknown Item",
+                price: catalogInfo?.price ?? 0,
+                quantity: item.quantity,
+                addedAt: new Date().toISOString(),
+              };
+            });
+            setDisplayItems(enrichedItems);
+          } else {
+            setDisplayItems(cartItems);
+          }
+
+          setState("loaded");
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setState("error");
+        }
       }
-      const data = await res.json();
-      if (cancelled) return;
-      setItems(data.items);
-      setState("loaded");
-    })();
+    }
+
+    loadCart();
+
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user, userLoading, cartItems, anonymousItems, cartLoading]);
 
-  async function handleCheckout() {
-    setCheckoutStatus("Placing order...");
-    const res = await fetch("/api/checkout", { method: "POST" });
-    if (res.status === 401) {
-      setCheckoutStatus(null);
-      router.push("/auth/login");
-      return;
-    }
-    if (res.status === 400) {
-      const data = await res.json();
-      setCheckoutStatus(data.error ?? "Your cart is empty.");
-      return;
-    }
-    if (!res.ok) {
-      setCheckoutStatus("Checkout failed.");
-      return;
-    }
-    const data = await res.json();
-    setCheckoutStatus(
-      `Order placed! Order ID: ${data.order.orderId}. Total: $${data.order.total.toFixed(2)}`,
-    );
-    setItems([]);
+  function handleCheckout() {
+    router.push("/checkout/payment");
   }
 
   if (state === "loading") {
     return <p>Loading cart...</p>;
   }
 
-  if (state === "unauthenticated") {
-    return (
-      <p>
-        Sign in to view your cart.{" "}
-        <a className="underline" href="/auth/login">
-          Sign in
-        </a>
-      </p>
-    );
-  }
-
   if (state === "error") {
-    return <p className="text-red-700 dark:text-red-400">Failed to load cart.</p>;
+    return <p style={{ color: "var(--accent-crimson)" }}>Failed to load cart.</p>;
   }
 
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const total = displayItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   return (
     <div>
-      {items.length === 0 ? (
+      {displayItems.length === 0 ? (
         <p>Your cart is empty.</p>
       ) : (
         <ul className="flex flex-col gap-3">
-          {items.map((item, idx) => (
-            <li
-              key={`${item.catalogItemId}-${idx}`}
-              className="border rounded p-3 flex justify-between"
-            >
-              <span>
-                {item.name} &times; {item.quantity}
-              </span>
-              <span>${(item.price * item.quantity).toFixed(2)}</span>
-            </li>
-          ))}
+          {displayItems.map((item, idx) => {
+            const imageUrl = imagesByItemId[item.catalogItemId];
+            return (
+              <li
+                key={`${item.catalogItemId}-${idx}`}
+                className="border rounded p-3 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3">
+                  {imageUrl ? (
+                    <div className="relative w-14 h-14 shrink-0 rounded overflow-hidden bg-[var(--bg-primary)]">
+                      <Image src={imageUrl} alt={item.name} fill className="object-contain" sizes="56px" />
+                    </div>
+                  ) : (
+                    <div className="w-14 h-14 shrink-0 rounded bg-[var(--bg-primary)]" />
+                  )}
+                  <span>
+                    {item.name} &times; {item.quantity}
+                  </span>
+                </div>
+                <span>${(item.price * item.quantity).toFixed(2)}</span>
+              </li>
+            );
+          })}
         </ul>
       )}
       <p className="mt-4 font-semibold">Total: ${total.toFixed(2)}</p>
       <button
         onClick={handleCheckout}
-        disabled={items.length === 0}
+        disabled={displayItems.length === 0}
         className="mt-4 rounded bg-foreground text-background px-4 py-2 font-medium disabled:opacity-50"
       >
         Checkout
       </button>
-      {checkoutStatus && <p className="mt-3 text-sm">{checkoutStatus}</p>}
     </div>
   );
 }

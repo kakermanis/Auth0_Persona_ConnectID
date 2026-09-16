@@ -10,6 +10,7 @@
  */
 
 import { notFound } from "next/navigation";
+import Image from "next/image";
 import Link from "next/link";
 import { getCatalogItem } from "@/lib/store/catalog";
 import { buildVerificationContext } from "@/lib/auth/verificationContext";
@@ -34,6 +35,16 @@ export default async function CatalogItemPage({
         &larr; Back to catalog
       </Link>
       <h1 className="text-3xl font-semibold mt-4">{item.name}</h1>
+      <div className="relative mt-4 w-full max-w-sm aspect-square rounded-lg overflow-hidden bg-[var(--bg-primary)]">
+        <Image
+          src={item.imageUrl}
+          alt={item.name}
+          fill
+          className="object-contain"
+          sizes="(min-width: 640px) 384px, 100vw"
+          priority
+        />
+      </div>
       <p className="mt-4 text-zinc-700 dark:text-zinc-300">{item.description}</p>
       <p className="mt-4 text-xl font-semibold">${item.price.toFixed(2)}</p>
       <AddToCartButton catalogItemId={item.id} />

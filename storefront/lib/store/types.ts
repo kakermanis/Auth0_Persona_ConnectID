@@ -47,6 +47,20 @@ export interface CatalogItem {
    * omitted case by treating it as unrecognized (see catalog.ts).
    */
   minVerification?: MinVerificationLabel | string;
+  /**
+   * Root-relative path to this item's product image (e.g.
+   * "/images/catalog/book-manga-flamewing-vol1.svg"), served from
+   * storefront/public/images/catalog/ — Next.js's standard `public/`
+   * directory, per solution-architect's Slice 1.5 decision (see
+   * docs/slice1_5-notes.md, Decision 1). Required, not optional: every
+   * catalog item must have a real image (even if a generated placeholder)
+   * rather than a silent fallback — an omission here is an authoring
+   * mistake that should be loud, consistent with the secure-by-default
+   * posture already used for minVerification. Do not assume a file
+   * extension/format when rendering this value (content-specialist may use
+   * .svg, .jpg, etc. — always read the actual value, never hardcode one).
+   */
+  imageUrl: string;
 }
 
 /**

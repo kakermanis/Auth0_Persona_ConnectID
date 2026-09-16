@@ -47,6 +47,53 @@ Catalog data, checkout, and login are each going to be driven a second time late
 - [x] Content is confirmed all-ages appropriate by the Content Specialist, with Tier 0 status explicitly authored per the agreed convention — see `docs/slice1b-catalog-content-note.md`
 - [x] Testing Strategist's test plan is satisfied, including the documented idempotency-gap test case — see `docs/slice1b-test-plan.md`'s gating verdict (47/47 tests passing, independently re-verified)
 
+## Slice 1.5 — Tier 0 Visual & UX Polish
+
+**Goal:** Apply UI/visual/styling polish on top of Slice 1's working storefront functionality — header navigation and icons, catalog/detail imagery, post-add-to-cart flow, cart thumbnails, a mock payment page with a seam for future CIBA integration, site-wide light/dark theming, and branding/footer imagery. No new functional scope — Slice 1's Definition of Done already covers browsing, login, cart, and checkout mechanics.
+
+**Status:** Done — all Definition of Done items met. One known issue documented below.
+
+This slice is intentionally lightweight, per explicit human direction: Slice 1a's full design-conversation-and-review process was too much overhead for work of this size, so most items here go straight to `storefront-engineer` without a dedicated design sub-slice. Two items have real design implications and need a quick `solution-architect` sanity check before `storefront-engineer` proceeds unilaterally — see below. This does not warrant a 1.5a/1.5b split; it's a single flagged pre-check within one slice.
+
+**Needs solution-architect input before implementation proceeds:**
+- Adding an image URL field to `storefront/lib/store/data/catalog.json`'s schema — this is a data-shape change to a shared file `storefront-engineer` and `pokemon-anime-content-specialist` previously agreed on in Slice 1a; `solution-architect` should bless the change quickly rather than have it reshaped silently.
+- The mock payment page's structure, specifically the seam it needs to leave for a future CIBA (Client-Initiated Backchannel Authentication) call — where post-add-to-cart/checkout state lives and what shape the mock page anticipates. A quick sanity check, not a full design note.
+
+**Agents involved:**
+- `project-owner` — sequences this slice, defines Definition of Done
+- `solution-architect` — quick sign-off on the two items above before implementation begins
+- `storefront-engineer` — all UI/routing/component work: header nav links and icons, catalog card and detail-page imagery, post-add-to-cart button swap, cart thumbnails, mock payment page, theme toggle and light/dark theming, logo and footer branding
+- `pokemon-anime-content-specialist` — supplies/approves image assets mapped to catalog items, works with `storefront-engineer` on the resulting catalog.json schema
+- `deployment-manager` — only if serving images from the Node app server has deployment-relevant implications; expected minimal for local dev
+
+**Not involved in this slice:** `auth0-specialist` — Auth0 Universal Login branding/icons have already been handled directly by the human, not agent work. `oauth-oidc-jwt-specialist`, `persona-specialist`, `connectid-specialist`, `osa-compliance-specialist`, `mcp-server-engineer`, `testing-strategist` — no protocol, statutory, or MCP surface changes in this slice.
+
+**Definition of Done:**
+- [x] `solution-architect` has signed off on the catalog.json image-field schema and the mock-payment/CIBA seam shape before implementation begins
+- [x] Catalog/main page header bar shows text links to Shop, Community, and Vault
+- [x] Cart and Login are icons, not words
+- [x] Catalog cards show an Add to Cart button and a product image
+- [x] Item detail pages display the item's image
+- [x] After adding to cart on the item detail page, Add to Cart is replaced with Resume Shopping and Check Out options
+- [x] Cart page shows a thumbnail image per product
+- [x] Checkout includes a mock payment page with a placeholder seam for a future CIBA call
+- [x] Site-wide light/dark theming is applied, with a theme-toggle icon in the header between the Cart and Account/Login icons
+- [x] Logo and footer branding assets are in place in the header and page footer
+
+**Known Issues:**
+
+**Dark-theme-only hydration mismatch warnings on the home page**
+
+*Symptom:* React hydration mismatch warnings/errors appear in the console when the user switches to Dark theme — they do NOT appear in Light theme.
+
+*Root cause (hypothesis):* The home page has a theme-aware `LogoSwapper` component that conditionally renders different images (`logo-dark.jpeg` vs. `logo-light.jpeg`) based on the theme. The mismatch occurs because:
+1. `layout.tsx` hardcodes `data-theme="light"` on the server-rendered `<html>` element as the default
+2. An inline `THEME_INIT_SCRIPT` runs synchronously in `<head>` before hydration, reading localStorage and updating the `data-theme` attribute if the user has saved "dark"
+3. This pre-hydration DOM mutation causes React to detect a mismatch: the server rendered Light theme + `logo-light.jpeg`, but the DOM now reads as Dark theme, so React expects `logo-dark.jpeg` to be hydrated
+4. Light theme avoids this because the server default (light) matches the most common no-override case, so there's no pre-hydration DOM mutation for that path — no mismatch is detected
+
+*Resolution:* Explicitly accepted as a known, documented gap as of Slice 1.5 — not a blocker for completion. The hydration works correctly functionally (the right theme and image are shown); the warnings are cosmetic and only appear during dark-theme transitions. A full fix would require either server-side theme detection on page load, or using `suppressHydrationWarning` on affected components — both are deferred to a future refinement slice. The human has confirmed this is acceptable for now.
+
 ## Slice 2 — Tier 1: Community Fan Lounge
 
 **Goal:** Two steps — first, gate a single Lounge route behind 16+ verification; then build out the mock community board/groups/posting experience behind that gate.

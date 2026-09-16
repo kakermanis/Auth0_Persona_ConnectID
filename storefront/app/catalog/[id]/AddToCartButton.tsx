@@ -1,47 +1,52 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useCart } from "@/lib/useCart";
 
 /**
- * Client component: posts to /api/cart to add an item.
+ * Client component: adds an item to the user's cart.
  *
- * DECISION NOTE for testing-strategist/auth0-specialist (Slice 1b test
- * plan Area 4 flags this as needing an explicit decision rather than being
- * left unspecified): this implementation requires a session to add to
- * cart, matching /api/cart's route-level 401-if-unauthenticated behavior.
- * Rationale: carts are per-userId (docs/slice1a-design-note.md), and there
- * is no anonymous/session-scoped cart concept in this design at all — so
- * "add to cart" needs *some* resolved userId to key the cart by, even
- * though the design note only explicitly gates *checkout* on login.
- * storefront-engineer chose to require login for cart mutation as the
- * simplest consistent behavior; flag to auth0-specialist/testing-strategist
- * if a different behavior (e.g. anonymous session-scoped pre-login cart
- * that merges on login) is wanted instead — that would be a bigger design
- * change than Slice 1b's scope as currently written.
+ * Per docs/slice1_5-notes.md Decision 3: uses the unified useCart() hook,
+ * which handles both authenticated (API) and anonymous (localStorage) modes.
+ * Add-to-cart works immediately without requiring login — items are stored
+ * in localStorage if anonymous and will be merged when the user logs in.
+ *
+ * Slice 1.5 addition (docs/buildPlan.md requirement #5): once the add
+ * succeeds, the "Add to cart" button disappears and is replaced with
+ * "Resume Shopping" (-> /catalog) and "Check out" (-> /cart) options.
  */
 export function AddToCartButton({ catalogItemId }: { catalogItemId: string }) {
-  const [status, setStatus] = useState<"idle" | "adding" | "added" | "unauthenticated" | "error">(
-    "idle",
-  );
-  const router = useRouter();
+  const [status, setStatus] = useState<"idle" | "adding" | "added" | "error">("idle");
+  const { addToCart } = useCart();
 
   async function handleAdd() {
     setStatus("adding");
-    const res = await fetch("/api/cart", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ catalogItemId, quantity: 1 }),
-    });
-    if (res.status === 401) {
-      setStatus("unauthenticated");
-      return;
-    }
-    if (!res.ok) {
+    try {
+      await addToCart(catalogItemId, 1);
+      setStatus("added");
+    } catch (err) {
       setStatus("error");
-      return;
     }
-    setStatus("added");
+  }
+
+  if (status === "added") {
+    return (
+      <div className="mt-6 flex items-center gap-3">
+        <Link
+          href="/catalog"
+          className="rounded border border-foreground px-4 py-2 font-medium"
+        >
+          Resume Shopping
+        </Link>
+        <Link
+          href="/cart"
+          className="rounded bg-foreground text-background px-4 py-2 font-medium"
+        >
+          Check out
+        </Link>
+      </div>
+    );
   }
 
   return (
@@ -53,22 +58,6 @@ export function AddToCartButton({ catalogItemId }: { catalogItemId: string }) {
       >
         {status === "adding" ? "Adding..." : "Add to cart"}
       </button>
-      {status === "added" && (
-        <p className="mt-2 text-sm text-green-700 dark:text-green-400">
-          Added to cart.
-        </p>
-      )}
-      {status === "unauthenticated" && (
-        <p className="mt-2 text-sm">
-          You need to sign in first.{" "}
-          <button
-            className="underline"
-            onClick={() => router.push("/auth/login")}
-          >
-            Sign in
-          </button>
-        </p>
-      )}
       {status === "error" && (
         <p className="mt-2 text-sm text-red-700 dark:text-red-400">
           Something went wrong adding this item.

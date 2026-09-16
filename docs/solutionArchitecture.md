@@ -72,9 +72,9 @@ Both the browser and MCP paths authenticate against the same Auth0 tenant and re
 
 ### 3. Per-user, cross-channel state
 
-State that belongs to a user (currently: shopping carts) is tracked by `userId`, not by session, and is additive (appended to) rather than overwritten on each write — this is what enables cross-channel continuity (add via web, check out via MCP, or vice versa).
+State that belongs to a user (currently: shopping carts) is tracked by `userId`, not by session, and is additive (appended to) rather than overwritten on each write — this is what enables cross-channel continuity (add via web, check out via MCP, or vice versa). **On the web (browser) entry point only:** an anonymous localStorage-backed cart exists pre-login; on successful authentication, it merges into the per-user server cart via the existing API, then clears. This is a web-UI-specific staging mechanism; MCP calls (which are always authenticated per Principle 2) do not use an anonymous cart mode. The shared per-user server cart (`carts.ts`) is unchanged and handles only authenticated `userId`-keyed state.
 
-*Decided in: [`slice1a-design-note.md` § Decisions → Checkout / Cart](slice1a-design-note.md#checkout--cart).*
+*Decided in: [`slice1a-design-note.md` § Decisions → Checkout / Cart](slice1a-design-note.md#checkout--cart) (foundation); [`slice1_5-notes.md` § Decision 3](slice1_5-notes.md#decision-3-cart-before-login--post-login-redirect) (anonymous pre-login cart mechanism).*
 
 ### 4. Verification/claims hierarchy
 
@@ -90,7 +90,13 @@ Callers never pass a trusted tier/scope value directly — every layer that gran
 
 *Decided in: [`slice1a-design-note.md` § Decisions → Catalog data](slice1a-design-note.md#decisions) ("View and purchase share one gate") and [§ Challenges & Assessment](slice1a-design-note.md#challenges--assessment).*
 
-### 6. Expected eventual network boundary for the MCP server
+### 6. Post-login return-to-origin
+
+Any UI entry point that initiates a sign-in flow (currently `AccountDropdown.tsx`, `AddToCartButton.tsx`, `CatalogCard.tsx`, `PaymentView.tsx`; more will be added in Slices 2–3 for gating additional features) must pass `returnTo={encodeURIComponent(window.location.pathname)}` as a query parameter to the `/auth/login` route. After successful authentication, the Auth0 SDK redirects the user to the originating page rather than a fixed landing page. This preserves UX continuity (e.g., clicking "Sign in" from a catalog item returns you to that item, not to home) and applies uniformly across all sign-in entry points.
+
+*Decided in: [`slice1_5-notes.md` § Decision 3](slice1_5-notes.md#decision-3-cart-before-login--post-login-redirect) (mechanism verification and implementation pattern).*
+
+### 7. Expected eventual network boundary for the MCP server
 
 `lib/store`'s plain-module design (Principle 1) supports being called either in-process or through a future thin network/API layer without rework. The current expectation is that a real deployment eventually runs the MCP server in a different network boundary from the storefront; when that hop is introduced, the required mechanism is **RFC 8693 Token Exchange / On-Behalf-Of** — never client-credentials/M2M, per Principle 2.
 
@@ -124,3 +130,5 @@ See `docs/buildPlan.md` for authoritative slice sequencing and definitions of do
 - 2026-09-15 — Catalog items labeled with literal minimum-claim names (`minVerification`), secure-by-default fallback to `18plus_verified` on missing/unrecognized label. (Slice 1a)
 - 2026-09-15 — Carts/orders tracked per-`userId`, not per-session, append-only, to enable cross-channel continuity. (Slice 1a)
 - 2026-09-15 — MCP server's eventual network boundary relative to `lib/store` reframed from hypothetical to expected; Token Exchange/On-Behalf-Of named as the mechanism for that boundary, not client-credentials. (Slice 1a)
+- 2026-09-16 — Anonymous localStorage cart (web-only, pre-login) added as a staging mechanism that merges into per-user server cart on login; shared server-side cart remains `userId`-keyed, unchanged. (Slice 1.5)
+- 2026-09-16 — Post-login `returnTo` pattern established as durable: all sign-in entry points must pass `returnTo` to `/auth/login` to return the user to their originating page after authentication. (Slice 1.5)
