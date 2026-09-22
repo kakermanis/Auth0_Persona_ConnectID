@@ -11,7 +11,7 @@
 
 Decision 4's approach of collapsing ConnectID (bank-backed identity) and Persona (facial liveness) into a single `16plus_estimated` claim **creates a material audit-defensibility gap**. Specifically: the design acknowledges that both methods should produce *different* AMR values (`connect_id`+`bank_id` vs. `facial_liveness`) but **fails to specify what AMR gets issued in the token when the ConnectID path completes**. This ambiguity violates the audit-transparency principle this entire project is designed to demonstrate.
 
-The gap is not fatal, but it must be resolved *before* Slice 2a-ii implementation begins. The fix is straightforward: explicitly specify that the ConnectID completion path issues `amr=["connect_id","bank_id"]` *even though* the ACR remains `urn:kitsunekollective:auth:osa:16plus:estimated`.
+The gap is not fatal, but it must be resolved *before* Slice 2a-ii implementation begins. The fix is straightforward: explicitly specify that the ConnectID completion path issues `amr=["connect_id","bank_id"]` *even though* the ACR remains `urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated`.
 
 ---
 
@@ -56,7 +56,7 @@ This project's stated purpose (from Decision 5 and the overall design note) is t
 
 **The gap is real, and the current design doesn't fully resolve it:**
 
-- **What the token says:** The JWT will contain `acr=urn:kitsunekollective:auth:osa:16plus:estimated` and a custom claim `16plus_estimated=true`.
+- **What the token says:** The JWT will contain `acr=urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated` and a custom claim `16plus_estimated=true`.
 - **Where the method is buried:** The `app_metadata.16plus_estimated_method` field (not in the token, not in standard OIDC claims).
 - **What AMR says:** Ambiguous for the ConnectID path; unspecified whether it reflects the actual verification method used.
 
@@ -67,7 +67,7 @@ This project's stated purpose (from Decision 5 and the overall design note) is t
 
 **The audit story the current design tells:**
 
-1. Auditor looks at a user's token: `{ acr: "urn:kitsunekollective:auth:osa:16plus:estimated", amr: ??? }`
+1. Auditor looks at a user's token: `{ acr: "urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated", amr: ??? }`
 2. The auditor asks: "Which verification method was actually used?"
 3. The current design's answer: "Look in Auth0 `app_metadata.16plus_estimated_method` (backend data, not in the token)."
 4. This is *defensible* (the method is recorded), but it's not the *best practice* for a compliance demonstration.
@@ -110,7 +110,7 @@ In the ConnectID completion path (parallel to step 8 of Decision 2's end-to-end 
 
 > When the ConnectID flow completes and validation succeeds, the Auth0 Post-Login Action:
 > 1. Stores `app_metadata.16plus_estimated = true`, `app_metadata.16plus_estimated_method = 'connectid'`, and the inquiry metadata (date, reference ID).
-> 2. Issues an ID token + access token with **`acr=urn:kitsunekollective:auth:osa:16plus:estimated`, `amr=["connect_id","bank_id"]`** (distinct from Persona's `amr=["facial_liveness"]`), custom claim `https://claims.kitsunekollective.demo/osa/16plus/estimated=true`, and scopes including `read:community_lounge`.
+> 2. Issues an ID token + access token with **`acr=urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated`, `amr=["connect_id","bank_id"]`** (distinct from Persona's `amr=["facliv"]`), custom claim `https://claims.kitsunekollective.demo/osa/16plus/estimated=true`, and scopes including `read:community_lounge`.
 
 This ensures:
 - **Token-level method distinction:** An auditor or external system can read the token and see from the AMR array which method was used, without querying Auth0's backend.

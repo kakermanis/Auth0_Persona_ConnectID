@@ -19,6 +19,7 @@ import { CartIcon } from "./icons";
 import { ThemeToggle } from "./ThemeToggle";
 import { LogoSwapper } from "./LogoSwapper";
 import { AccountDropdown } from "./AccountDropdown";
+import { IdentityInspector } from "./IdentityInspector";
 import { resolveUserId } from "@/lib/auth/session";
 
 export async function SiteHeader() {
@@ -53,6 +54,7 @@ export async function SiteHeader() {
           </Link>
           <ThemeToggle />
           <AccountDropdown isLoggedIn={isLoggedIn} />
+          <IdentityInspector />
         </div>
       </div>
     </header>

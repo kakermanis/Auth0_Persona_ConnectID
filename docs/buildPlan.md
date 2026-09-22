@@ -175,6 +175,7 @@ Slice 2a introduces real age-verification for the first time (ACR/AMR/scope cont
 **Definition of Done (3c):**
 - MCP tool calls without sufficient scope/ACR receive a correct OAuth 2.1 step-up challenge
 - Tool access matrix matches the PRD exactly
+- Storefront API resource-server/audience registered in Auth0; bearer-token validation added to route handlers requiring storefront-only capability (cart/checkout). See `docs/solutionArchitecture.md` Principle 8 for rationale — this is a small, localized addition deferred because no MCP tool needs it earlier than this slice.
 
 ## Notes for the Project Owner
 

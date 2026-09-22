@@ -12,12 +12,13 @@
 
 This document guides you through configuring Slice 2a's age-verification gate entirely via the Auth0 Dashboard UI. The gate uses a Post-Login Action that:
 
-1. Checks if the logging-in user already holds a `16plus_estimated` claim in their `app_metadata`
+0. **Only activates when the incoming login request actually asked for Community Lounge access.** This is a genuine conditional/adaptive step-up pattern, not an always-on check: the Action first inspects `event.transaction.requested_scopes` (an array of strings — "the scopes requested (if any) when starting this authentication flow," per Auth0's [Post-Login Event Object reference](https://auth0.com/docs/actions/reference/post-login/post-login-event-object)) for `read:community_lounge`/`write:community_lounge`. If neither is present, the Action does nothing else at all — no `app_metadata` check, no Persona redirect, no claims minted — and the login proceeds exactly as an ordinary login always has. **Corrected 2026-09-22:** the original design triggered on `event.transaction.acr_values` (mirroring Auth0's [Configure Step-up Authentication for Web Apps](https://auth0.com/docs/secure/multi-factor-authentication/step-up-authentication/configure-step-up-authentication-for-web-apps) guide). That guide is written for genuine authentication-strength step-up (e.g. requiring MFA for a sensitive action within the *current* login), which is what `acr_values`/`acr` are specified for per OIDC Core §3.1.2.1/§2 — a live signal about *this* authentication event. "Does this user hold a durable, previously-completed 16+ age-verification fact" is a different, authorization-layer question (does this token get `read:community_lounge`), which OAuth 2.0 already has a standard construct for: `scope` (RFC 6749 §3.3). See `docs/slice2a-design-note.md` Decision 2 for the full analysis (semantic misuse of `acr_values` plus an authentication/authorization layering error) and confirmation that Auth0 does not reserve the `acr_values` *request parameter* itself (only the literal `acr`/`amr` *claim names* are reserved) — this correction is about using the right mechanism, not fixing a technical defect.
+1. Only when a Community Lounge scope is present in `event.transaction.requested_scopes`: checks if the logging-in user already holds a `16plus_estimated` claim in their `app_metadata`
 2. If missing: redirects them to Persona's hosted facial-liveness inquiry
 3. If complete: validates the inquiry via Auth0's back-channel API and writes the claim to `app_metadata`
-4. Issues tokens with the correct ACR (`urn:kitsunekollective:auth:osa:16plus:estimated`), AMR (`["facliv"]`), custom claims, and `read:community_lounge` + `write:community_lounge` scopes
+4. Issues tokens with the correct ACR (`urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated`), AMR (`["facliv"]`), custom claims, and `read:community_lounge` + `write:community_lounge` scopes — only on this conditional path; a plain login never gets these claims minted
 
-The route name is `/community` (confirmed in `storefront/components/SiteHeader.tsx`).
+The route name is `/community` (confirmed in `storefront/components/SiteHeader.tsx`). **Storefront implementation status: done, not outstanding.** The storefront's `/community` route guard (`storefront/app/community/page.tsx`, `buildStepUpLoginUrl()`) already passes `audience=https://api.kitsunekollective.demo/community-lounge&scope=openid profile read:community_lounge write:community_lounge` to `/auth/login` and carries no `acr_values`. The `@auth0/nextjs-auth0` SDK forwards query params through to Auth0's `/authorize` endpoint as authorization parameters (confirmed in the installed SDK's `handleLogin`, which spreads all query params other than `returnTo`/`challengeMode`/`max_age` straight into `authorizationParameters`), so `audience`/`scope` appear as `event.transaction.requested_scopes` (and the requested audience) in the Action exactly as `acr_values` would previously have appeared as `event.transaction.acr_values`. The storefront's plain "Sign in" link (`storefront/components/AccountDropdown.tsx`) never requests the Community Lounge audience/scope, so ordinary logins remain correctly unaffected. (An earlier revision of this doc described this storefront change as still outstanding; that text is now stale and has been corrected — see `docs/slice2a-design-note.md` Decision 2 for why the trigger mechanism changed.)
 
 ---
 
@@ -103,6 +104,16 @@ Once the code editor opens, you'll see the Action's configuration panel. Add the
    - **Secret value:** *Your Auth0 domain* (e.g., `your-tenant.us.auth0.com` — do NOT include `https://`)
    - Click **Create** or **Save**
 
+**Secret 3: PERSONA_TEMPLATE_ID**
+
+1. Click **Add Secret** again
+2. A form appears:
+   - **Secret name:** `PERSONA_TEMPLATE_ID`
+   - **Secret value:** `PERSONA_16PLUS_TEMPLATE_ID_PLACEHOLDER` (the facial-liveness-only inquiry template — see Decision 3)
+   - Click **Create** or **Save**
+
+This value isn't sensitive on its own, but Auth0 Actions have no separate non-secret "configuration" concept — **Secrets are the only externalized-value mechanism an Action has** (confirmed against Auth0's [Actions Secrets docs](https://auth0.com/docs/customize/actions/explore-triggers-and-versions/manage-secrets); the alternative, an [Action Module](https://auth0.com/docs/customize/actions/modules), is a heavier separate artifact not warranted here — see Decision 2's "Code structure" note). Using a Secret for the template ID means switching Persona templates (e.g. to a different inquiry flow, or a Slice 3 18+ template) is a dashboard edit, not a code redeploy.
+
 **Important:** Once saved, Auth0 will never reveal these secrets' plaintext values again. If you need to update one, you can only replace it, not retrieve it.
 
 ### 2.4 Paste the Action Code
@@ -114,57 +125,228 @@ Once the code editor opens, you'll see the Action's configuration panel. Add the
 /**
  * Auth0 Post-Login Action: Persona 16+ Verification Gate
  * Slice 2a — Community Fan Lounge step-up verification
- * 
+ *
+ * *** THIS IS CONDITIONAL/ADAPTIVE STEP-UP, NOT AN ALWAYS-ON CHECK. ***
+ * This Action must NOT evaluate app_metadata or redirect to Persona on
+ * every login. It only activates when the specific incoming login
+ * request asked for Community Lounge access, signalled by
+ * `event.transaction.requested_scopes` (an array of strings — "the scopes
+ * requested (if any) when starting this authentication flow," per Auth0's
+ * Post-Login Event Object reference:
+ * https://auth0.com/docs/actions/reference/post-login/post-login-event-object).
+ * A plain "Sign in" login (no Community Lounge scope requested) must fall
+ * through this Action untouched: no app_metadata read, no Persona redirect,
+ * no OSA claims minted.
+ *
+ * CORRECTED 2026-09-22: this Action originally triggered on
+ * `event.transaction.acr_values` (mirroring Auth0's generic MFA step-up
+ * guide: https://auth0.com/docs/secure/multi-factor-authentication/step-up-authentication/configure-step-up-authentication-for-web-apps).
+ * That was a semantic misuse: `acr_values`/`acr` are OIDC authentication-
+ * context constructs (OIDC Core §3.1.2.1/§2 — https://openid.net/specs/openid-connect-core-1_0.html)
+ * describing how strongly the user authenticated in THIS login event, not a
+ * durable prior fact. "Does this user hold a durable 16+ age-verification
+ * record" is an AUTHORIZATION question (does this token get
+ * `read:community_lounge`), which is exactly what OAuth 2.0 `scope` is for
+ * (RFC 6749 §3.3 — https://www.rfc-editor.org/rfc/rfc6749#section-3.3).
+ * See docs/slice2a-design-note.md Decision 2 for the full analysis. Auth0
+ * does not reserve the `acr_values` request parameter itself (only the
+ * literal `acr`/`amr` claim names on the output token are reserved) — this
+ * change is about correctness of mechanism, not fixing a technical defect.
+ *
  * Flow:
- * 1. onExecutePostLogin: Check app_metadata for 16plus_estimated claim
- *    - If present: continue to token issuance
+ * 0. onExecutePostLogin: check event.transaction.requested_scopes for
+ *    `read:community_lounge`/`write:community_lounge`. If absent, return
+ *    immediately — ordinary login, do nothing.
+ * 1. Only if present: check app_metadata for 16plus_estimated claim
+ *    - If present: mint the namespaced OSA claims onto the access token, continue to token issuance
  *    - If missing: redirect to Persona hosted UI for facial liveness check
  * 2. onContinuePostLogin: Validate the inquiry via Persona API
- *    - If successful: write to app_metadata, allow token issuance
+ *    - If successful: write to app_metadata, mint the namespaced OSA claims, allow token issuance
  *    - If failed: redirect to /statutory-restriction page
- * 
+ *
+ * CODE STRUCTURE (REVISED 2026-09-22 — see docs/slice2a-design-note.md
+ * Decision 2 "Code structure" for the full comparison): this is a single
+ * Action (one file, bound once to the Post-Login flow) containing both
+ * onExecutePostLogin and onContinuePostLogin — Auth0 does not run these as
+ * two separate Actions. Auth0's shared/importable code unit is a distinct
+ * feature called an "Action Module" (https://auth0.com/docs/customize/actions/modules),
+ * a separately-versioned artifact consumed via `require('actions:module-name')`.
+ * This project deliberately does NOT use a Module, and — corrected from an
+ * earlier recommendation — also does NOT split Slice 3's future 18+/Vault
+ * gate into a second, separate Action. Instead, this ONE Action is written
+ * tier-parameterized from the start: a TIERS config object (see below) holds
+ * the per-tier values (scope strings, ACR URN, AMR, app_metadata field name,
+ * Persona template secret name, audience), and the shared logic — the
+ * requested-scopes gate check, the app_metadata check pattern, the Persona
+ * redirect URL construction, the inquiry validation shape, and the claim-
+ * minting shape — is written ONCE as internal functions that take a `tier`
+ * config argument. Slice 3 adds a second entry to TIERS and a second
+ * scope-check branch; it does not add a second Action file, and no Module is
+ * needed because there is only ever one consumer (this file) of the shared
+ * functions. Rationale: two Actions (even sharing a Module) means
+ * maintaining two bindings/ordering in the Post-Login Flow editor plus a
+ * third versioned artifact (the Module itself, with its own secrets/deploy
+ * lifecycle) — real overhead this demo-scale project doesn't need when the
+ * actual difference between tiers is a handful of parameter values, not
+ * divergent logic.
+ *
+ * CLAIM PLACEMENT: `acr` and `amr` are Auth0-RESERVED claim names — calling
+ * api.idToken.setCustomClaim('acr'/'amr', ...) or api.accessToken.setCustomClaim('acr'/'amr', ...)
+ * silently no-ops (Auth0 drops the write, no error). This code therefore never sets a literal
+ * `acr` or `amr` claim; the ACR/AMR-equivalent data is carried entirely under namespaced custom
+ * claims. It is also set on the ACCESS TOKEN only (api.accessToken.setCustomClaim), not the ID
+ * token — per docs/slice2a-design-note.md Decision 6 / docs/solutionArchitecture.md Principle 8,
+ * this project defines resource-server/audience boundaries from Slice 2a onward and carries all
+ * authorization/assurance data on the per-audience access token.
+ *
  * IMPORTANT: This code uses current Persona API details verified against
  * https://docs.withpersona.com as of 2026-09-16 (see docs/slice2a-persona-flow-confirmation.md).
  * Query parameters and endpoints are hyphenated (e.g., inquiry-template-id, not template_id).
  */
 
+// TIER CONFIG — the single point of tier-specific data. Slice 2a activates
+// only the '16plus' entry; Slice 3 adds an '18plus' (Vault) entry here and
+// nothing else needs to change structurally. Everything below this object
+// is written generically against `tier`, never against a hardcoded ACR/scope
+// string, specifically so Slice 3 is a data change, not a restructure.
+const TIERS = {
+  '16plus': {
+    scopes: ['read:community_lounge', 'write:community_lounge'],
+    acrUrn: 'urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated',
+    amr: ['facliv'],
+    appMetadataField: '16plus_estimated',
+    appMetadataInquiryIdField: '16plus_estimated_inquiry_id',
+    appMetadataDateField: '16plus_estimated_date',
+    appMetadataMethodField: '16plus_estimated_method',
+    verificationMethod: 'persona_facial',
+    trustFramework: 'au_osa_2021_part4a',
+    personaTemplateIdSecretName: 'PERSONA_TEMPLATE_ID', // Slice 3 will add e.g. PERSONA_TEMPLATE_ID_18PLUS
+    personaVerificationType: 'verification/selfie'
+  }
+  // '18plus': { ... } — added in Slice 3 (Vault gate). Same shape, different
+  // values: scopes: ['access:collectors_vault'], acrUrn: '...:part9:18plus:verified',
+  // appMetadataField: '18plus_verified', personaTemplateIdSecretName:
+  // 'PERSONA_TEMPLATE_ID_18PLUS', etc. No other code in this file changes.
+};
+
+// Given this login's requested_scopes, find which tier (if any) was asked
+// for. Returns the tier key ('16plus', '18plus', ...) or null. This is the
+// ONE place that inspects event.transaction.requested_scopes — both
+// onExecutePostLogin and onContinuePostLogin call it, rather than repeating
+// the same array-includes check per tier.
+function findRequestedTier(event) {
+  const requestedScopes = (event.transaction && event.transaction.requested_scopes) || [];
+  return Object.keys(TIERS).find((tierKey) =>
+    TIERS[tierKey].scopes.some((s) => requestedScopes.includes(s))
+  ) || null;
+}
+
+// Mints the four namespaced OSA claims onto the access token for the given
+// tier, from the durable app_metadata record. Called from both the "already
+// verified" path (onExecutePostLogin) and the "just verified" path
+// (onContinuePostLogin) so every token issued after this point carries the
+// same claim shape, for whichever tier was requested.
+function setOsaAccessTokenClaims(api, tier, appMetadata) {
+  const cfg = TIERS[tier];
+  const verified = !!(appMetadata && appMetadata[cfg.appMetadataField]);
+
+  api.accessToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/acr', cfg.acrUrn);
+  api.accessToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/amr', cfg.amr);
+  api.accessToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/claims', {
+    '16plus_estimated': !!(appMetadata && appMetadata['16plus_estimated']),
+    '16plus_verified': !!(appMetadata && appMetadata['16plus_verified']),
+    '18plus_verified': !!(appMetadata && appMetadata['18plus_verified'])
+  });
+  api.accessToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/verification', {
+    [cfg.appMetadataField]: verified ? {
+      trust_framework: cfg.trustFramework,
+      time: appMetadata[cfg.appMetadataDateField],
+      method: appMetadata[cfg.appMetadataMethodField] || cfg.verificationMethod,
+      provider: 'persona'
+    } : undefined
+  });
+}
+
+// Builds the Persona hosted-UI redirect URL for the given tier. Shared
+// verbatim across tiers — only the template-id secret differs.
+function buildPersonaRedirectUrl(event, tier) {
+  const cfg = TIERS[tier];
+  const personaTemplateId = event.secrets[cfg.personaTemplateIdSecretName];
+  const personaHostedUrl = 'https://inquiry.withpersona.com/verify';
+  const auth0Domain = event.secrets.AUTH0_DOMAIN; // e.g., your-tenant.us.auth0.com
+  const redirectUri = `https://${auth0Domain}/continue?state=${event.state}`;
+
+  // IMPORTANT: Parameters are hyphenated (inquiry-template-id, reference-id, redirect-uri)
+  return personaHostedUrl + '?' +
+    `inquiry-template-id=${encodeURIComponent(personaTemplateId)}&` +
+    `reference-id=${encodeURIComponent(event.user.user_id)}&` +
+    `redirect-uri=${encodeURIComponent(redirectUri)}`;
+}
+
 exports.onExecutePostLogin = async (event, api) => {
-  // Check if user already holds the 16+ estimated claim
-  if (event.user.app_metadata && event.user.app_metadata['16plus_estimated']) {
-    // User already verified; proceed to token issuance
-    console.log('User already holds 16plus_estimated claim');
+  // *** STEP-UP GATE — must run first. ***
+  // event.transaction.requested_scopes is an array of strings: "the scopes
+  // requested (if any) when starting this authentication flow" (Auth0
+  // Post-Login Event Object reference). If this specific login did not
+  // request ANY tier's scope, this Action must do NOTHING ELSE: no
+  // app_metadata check, no Persona redirect, no claims minted. This is what
+  // makes it step-up rather than always-on verification for every login
+  // (e.g. a user just browsing/buying via the plain "Sign in" link, which
+  // never requests these scopes, must be completely unaffected by this
+  // Action).
+  const tier = findRequestedTier(event);
+
+  if (!tier) {
+    // Ordinary login — no tier's access was requested for this transaction.
+    // Return immediately without touching app_metadata or minting any
+    // namespaced claims.
     return;
   }
 
-  // User is missing the claim; check if we can redirect
+  const cfg = TIERS[tier];
+
+  // Check if user already holds this tier's claim
+  if (event.user.app_metadata && event.user.app_metadata[cfg.appMetadataField]) {
+    // User already verified for this tier; mint the namespaced access-token claims and proceed
+    console.log(`User already holds ${cfg.appMetadataField} claim`);
+    setOsaAccessTokenClaims(api, tier, event.user.app_metadata);
+    return;
+  }
+
+  // User requested this tier's step-up but is missing the claim; check if we can redirect
   if (!api.redirect.canRedirect()) {
     api.access.deny('Age verification required but redirect is not available');
     return;
   }
 
-  // Redirect to Persona hosted UI for facial liveness inquiry
+  // Redirect to Persona hosted UI for this tier's inquiry.
   // IMPORTANT: Use inquiry.withpersona.com (not inquire)
-  const personaTemplateId = 'PERSONA_16PLUS_TEMPLATE_ID_PLACEHOLDER';
-  const personaHostedUrl = 'https://inquiry.withpersona.com/verify';
-  const auth0Domain = event.secrets.AUTH0_DOMAIN; // e.g., your-tenant.us.auth0.com
-  const redirectUri = `https://${auth0Domain}/continue?state=${event.state}`;
-
-  // Build the full URL with hyphenated query parameters
-  // IMPORTANT: Parameters are hyphenated (inquiry-template-id, reference-id, redirect-uri)
-  const personaUrlWithParams = personaHostedUrl + '?' +
-    `inquiry-template-id=${encodeURIComponent(personaTemplateId)}&` +
-    `reference-id=${encodeURIComponent(event.user.user_id)}&` +
-    `redirect-uri=${encodeURIComponent(redirectUri)}`;
-
-  api.redirect.sendUserTo(personaUrlWithParams);
+  // Template ID lives in a per-tier Secret, not a literal, so switching
+  // Persona templates is a dashboard edit, not a code change (see Step 2.3).
+  api.redirect.sendUserTo(buildPersonaRedirectUrl(event, tier));
 };
 
 exports.onContinuePostLogin = async (event, api) => {
-  // This handler resumes after Persona redirects back to Auth0's /continue endpoint
+  // This handler resumes after Persona redirects back to Auth0's /continue endpoint.
+  // event.transaction.requested_scopes is not documented as guaranteed to
+  // persist verbatim across the redirect, so re-derive the tier defensively
+  // here too rather than assume it carried over unchanged from onExecutePostLogin.
+  const tier = findRequestedTier(event);
+
+  if (!tier) {
+    // Defensive: should not happen (onExecutePostLogin only redirects to
+    // Persona when a tier was found), but fail safe rather than guess a tier.
+    api.redirect.sendUserTo('https://your-domain/statutory-restriction', {
+      query: { reason: 'missing_tier_context' }
+    });
+    return;
+  }
+
+  const cfg = TIERS[tier];
+
   // IMPORTANT: The callback parameter is hyphenated: inquiry-id (not inquiry_id)
-  
   const inquiryId = event.request.query['inquiry-id'];
-  
+
   if (!inquiryId) {
     // No inquiry-id returned from Persona; redirect to error page
     api.redirect.sendUserTo('https://your-domain/statutory-restriction', {
@@ -211,27 +393,38 @@ exports.onContinuePostLogin = async (event, api) => {
       return;
     }
 
-    // Verify verification type is facial liveness (verification/selfie)
-    // IMPORTANT: Only grant the claim if facial liveness verification was actually performed
+    // Verify verification type matches this tier's expected check
+    // IMPORTANT: Only grant the claim if the expected verification was actually performed
     // Location: data.relationships.verifications[].type (only populated with ?include=verifications)
     const verifications = inquiryData.relationships?.verifications?.data || [];
-    const hasSelfieLiveness = verifications.some(v => v.type === 'verification/selfie');
-    
-    if (!hasSelfieLiveness) {
-      console.error(`No facial liveness verification found for inquiry ${inquiryId}`);
+    const hasExpectedVerification = verifications.some(v => v.type === cfg.personaVerificationType);
+
+    if (!hasExpectedVerification) {
+      console.error(`Expected verification type ${cfg.personaVerificationType} not found for inquiry ${inquiryId}`);
       api.redirect.sendUserTo('https://your-domain/statutory-restriction', {
         query: { reason: 'no_selfie_verification' }
       });
       return;
     }
 
-    // Verification succeeded; write to app_metadata
-    api.user.setAppMetadata('16plus_estimated', true);
-    api.user.setAppMetadata('16plus_estimated_inquiry_id', inquiryId);
-    api.user.setAppMetadata('16plus_estimated_date', new Date().toISOString());
-    api.user.setAppMetadata('16plus_estimated_method', 'persona_facial');
+    // Verification succeeded; write to app_metadata (durable source of truth)
+    const verifiedAt = new Date().toISOString();
+    api.user.setAppMetadata(cfg.appMetadataField, true);
+    api.user.setAppMetadata(cfg.appMetadataInquiryIdField, inquiryId);
+    api.user.setAppMetadata(cfg.appMetadataDateField, verifiedAt);
+    api.user.setAppMetadata(cfg.appMetadataMethodField, cfg.verificationMethod);
 
-    console.log(`Age verification successful for user ${event.user.user_id}; inquiry ${inquiryId}`);
+    // Mint the namespaced OSA claims onto the access token now that
+    // app_metadata reflects the fresh verification. event.user.app_metadata reflects the
+    // state at login start, not this write, so pass the merged values explicitly.
+    setOsaAccessTokenClaims(api, tier, {
+      ...event.user.app_metadata,
+      [cfg.appMetadataField]: true,
+      [cfg.appMetadataDateField]: verifiedAt,
+      [cfg.appMetadataMethodField]: cfg.verificationMethod
+    });
+
+    console.log(`Age verification successful for user ${event.user.user_id}; tier ${tier}; inquiry ${inquiryId}`);
 
   } catch (error) {
     console.error(`Persona validation error: ${error.message}`);
@@ -264,41 +457,28 @@ exports.onContinuePostLogin = async (event, api) => {
 4. Position it so it runs **before** the token-issuance step (exact positioning depends on your Auth0 version's UI)
 5. Click **Save** or **Apply** to save the flow configuration
 
-**Result:** The Post-Login Action now executes for every user logging in. It will check the `16plus_estimated` claim and redirect to Persona if needed.
+**Result:** The Post-Login Action now *runs* for every login (that's how Auth0 Actions work — the Action's code executes on every `post-login` trigger), but its logic only *does* anything for a login that requested a Community Lounge scope. For every other login (e.g. plain "Sign in" from Slice 1/1.5, or browsing/checkout logins that never request `read:community_lounge`/`write:community_lounge`), the Action's first check on `event.transaction.requested_scopes` returns immediately and the login proceeds exactly as it did before this Action existed — no `app_metadata` check, no Persona redirect, no claims minted.
 
 ---
 
-## Step 4: Configure Custom Claims (ACR, AMR, Custom Claim)
+## Step 4: Custom Claims (ACR-equivalent, AMR-equivalent, Durable-Record Claims)
 
-When a user successfully verifies with Persona, Auth0 must issue an ID token containing:
+**This step is already handled by the Action code pasted in Step 2.4** — the `setOsaAccessTokenClaims()` helper mints all four namespaced claims onto the Community Lounge API **access token** at the end of both `onExecutePostLogin` (already-verified path) and `onContinuePostLogin` (freshly-verified path). There is no separate Action or rule to create for this; nothing further to paste here.
 
-- **ACR claim:** `urn:kitsunekollective:auth:osa:16plus:estimated`
-- **AMR claim:** `["facliv"]`
-- **Custom claim:** `https://claims.kitsunekollective.demo/osa/16plus/estimated = true`
+When a user's login requested Community Lounge access (`requested_scopes` included `read:community_lounge`/`write:community_lounge`) and they either already held the claim or successfully verified with Persona, the Community Lounge API access token carries:
 
-These are added via rules, policies, or the token enrichment settings. The simplest approach is to add them in a **Login flow Action** or a separate **Enrich Token Action** after the Persona verification completes.
+- **`https://claims.kitsunekollective.demo/osa/acr`** (string): `urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated`
+- **`https://claims.kitsunekollective.demo/osa/amr`** (array of strings): `["facliv"]`
+- **`https://claims.kitsunekollective.demo/osa/claims`** (object): `{ "16plus_estimated": true, "16plus_verified": false, "18plus_verified": false }` — the token-level mirror of the three independent `app_metadata` booleans
+- **`https://claims.kitsunekollective.demo/osa/verification`** (object): `{ "16plus_estimated": { "trust_framework": "au_osa_2021_part4a", "time": "...", "method": "persona_facial", "provider": "persona" } }` — provenance record, kept separate from the asserted fact above
 
-### 4.1 Add Token Enrichment Code (Option A: Inline in the Same Action)
+**Why not literal `acr`/`amr`, and why not the ID token:**
+- `acr` and `amr` are Auth0-**reserved** claim names — calling `setCustomClaim('acr', ...)` or `setCustomClaim('amr', ...)` (on either token) silently no-ops; Auth0 drops the write with no error. This is why the namespaced claim names above are used instead, never the literal names.
+- All four claims are set via `api.accessToken.setCustomClaim(...)`, **not** `api.idToken.setCustomClaim(...)`. This project carries authorization/assurance data on the per-audience access token from Slice 2a onward (see `docs/slice2a-design-note.md` Decision 6 and `docs/solutionArchitecture.md` Principle 8) — the ID token continues to carry only basic identity (`sub`, profile).
 
-If you want to keep everything in one Action, add this code at the end of the `onContinuePostLogin` function (before the `catch` block closes) or in a separate Action:
+If you ever see `api.idToken.setCustomClaim('acr', ...)` or similar in any Action code (e.g. copied from an older draft of this doc or an AI suggestion), that is the old, incorrect pattern — replace it with the namespaced `api.accessToken.setCustomClaim(...)` calls shown in Step 2.4.
 
-```javascript
-// Add custom claims and scopes for verified users
-if (event.user.app_metadata && event.user.app_metadata.16plus_estimated) {
-  // Set ACR and AMR claims
-  api.idToken.setCustomClaim('acr', 'urn:kitsunekollective:auth:osa:16plus:estimated');
-  api.idToken.setCustomClaim('amr', ['facliv']);
-
-  // Set custom OSA compliance claim
-  api.idToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/16plus/estimated', true);
-
-  // Ensure scopes are granted (if the request includes them)
-  // Scopes are controlled by the application's permissions, but we can log for debugging
-  console.log('Verified user; token will include community_lounge scopes');
-}
-```
-
-### 4.2 Verify Scopes are Requested
+### 4.1 Verify Scopes are Requested
 
 Ensure that when the storefront initiates login, it requests the `read:community_lounge` and `write:community_lounge` scopes:
 
@@ -340,15 +520,18 @@ Ensure that when the storefront initiates login, it requests the `read:community
 
 ### 5.3 Verify Token Claims
 
-After logging in successfully (or via a token inspection tool):
+**The OSA claims live on the access token, not the ID token.** After logging in successfully, inspect the **Community Lounge API access token** (e.g., via `https://jwt.io` — paste the access token, not the ID token, in the debugger; the access token is a real JWT because the storefront is requesting it against the `https://api.kitsunekollective.demo/community-lounge` audience, not an opaque token):
 
-1. Inspect the ID token (e.g., via `https://jwt.io` — paste the token in the debugger)
-2. Verify the payload contains:
-   - `"acr": "urn:kitsunekollective:auth:osa:16plus:estimated"`
-   - `"amr": ["facliv"]`
-   - `"https://claims.kitsunekollective.demo/osa/16plus/estimated": true`
-3. Verify the access token (if applicable) contains scopes:
-   - `scope: "read:community_lounge write:community_lounge"` (plus any others)
+1. Verify the access token payload contains:
+   - `"https://claims.kitsunekollective.demo/osa/acr": "urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated"`
+   - `"https://claims.kitsunekollective.demo/osa/amr": ["facliv"]`
+   - `"https://claims.kitsunekollective.demo/osa/claims": { "16plus_estimated": true, "16plus_verified": false, "18plus_verified": false }`
+   - `"https://claims.kitsunekollective.demo/osa/verification": { "16plus_estimated": { "trust_framework": "au_osa_2021_part4a", "time": "...", "method": "persona_facial", "provider": "persona" } }`
+   - `"scope": "read:community_lounge write:community_lounge"` (plus any others)
+2. Confirm the ID token does **not** carry any of the above — it should contain only basic identity (`sub`, profile). If it does, the Action is still calling `api.idToken.setCustomClaim(...)` somewhere and needs correcting to `api.accessToken.setCustomClaim(...)`.
+3. There is no literal `acr` or `amr` claim on either token — Auth0 reserves those names and silently drops any attempt to set them; only the namespaced claims above exist.
+
+**Caveat:** this is a live-dashboard-testing step, not something confirmed against a real running tenant in this session — verify against an actual issued token during Slice 2a-ii implementation rather than assuming the shape above is exactly what Auth0 returns byte-for-byte.
 
 ---
 
@@ -426,17 +609,22 @@ Example error reasons from the Action code:
 2. Check Persona's dashboard for the inquiry to confirm what verification type was actually completed
 3. Add logging in `onContinuePostLogin`: `console.log('Verifications:', verifications.map(v => v.type))`
 
-### Issue: Token does not include ACR, AMR, or custom claims
+### Issue: Access token does not include the namespaced OSA claims
 
 **Possible causes:**
-- Custom claim code is not in the Action (if you didn't add it in Step 4)
-- The token type is not ID token (ACR/AMR/custom claims go in the ID token, not access token, by default)
+- The `setOsaAccessTokenClaims()` call is missing from one of the two code paths (`onExecutePostLogin`'s already-verified branch, or `onContinuePostLogin`'s freshly-verified branch) — both must call it with the same `tier` returned by `findRequestedTier(event)`
+- You're inspecting the **ID token** instead of the **access token** — the claims are set via `api.accessToken.setCustomClaim(...)` only, and will never appear on the ID token
+- You're inspecting a claim using the literal name `acr`/`amr` instead of the namespaced `https://claims.kitsunekollective.demo/osa/acr` / `.../osa/amr` — `acr`/`amr` are Auth0-reserved and are never set literally, so looking for them by that name will always come back empty
+- The storefront is not requesting an access token for the `https://api.kitsunekollective.demo/community-lounge` audience (without an `audience` parameter, Auth0 may return an opaque access token with no claims at all, or a token for the wrong resource)
 - The application is not requesting the correct scopes
+- **The login that produced this token never requested Community Lounge access at all** — i.e. `read:community_lounge`/`write:community_lounge` was not part of the `/authorize` request's `scope` for this specific login, so the Action's step-up gate (see Step 2.4's `onExecutePostLogin`) correctly returned early without minting any claims. This is expected/correct behavior for a plain login, not a bug — only a login that requested those scopes should carry these claims.
 
 **Solution:**
-1. Verify the `api.idToken.setCustomClaim()` calls are in the Action code
-2. Check the ID token payload (not the access token) at `https://jwt.io`
-3. Confirm the storefront is using the Next.js Auth0 SDK correctly and not stripping claims
+1. First confirm this token came from a login that actually requested step-up — check the `/authorize` request (or the `/community` route guard's redirect URL) for `scope=...read:community_lounge write:community_lounge...` and `audience=https://api.kitsunekollective.demo/community-lounge`. If absent, the missing claims are correct, not a bug.
+2. Verify both `setOsaAccessTokenClaims(api, ...)` calls are present in the Action code (Step 2.4), downstream of the `requested_scopes` gate
+3. Check the **access token** payload (not the ID token) at `https://jwt.io`, and look for the namespaced claim names, not `acr`/`amr`
+4. Confirm the storefront requests the access token with `audience: 'https://api.kitsunekollective.demo/community-lounge'` so a real signed JWT (not an opaque token) is issued
+5. Confirm the storefront is using the Next.js Auth0 SDK correctly and not stripping claims
 
 ### Issue: Persona API returns 401 Unauthorized
 
