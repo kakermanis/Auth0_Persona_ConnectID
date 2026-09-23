@@ -174,21 +174,52 @@ This value isn't sensitive on its own, but Auth0 Actions have no separate non-se
  * This project deliberately does NOT use a Module, and — corrected from an
  * earlier recommendation — also does NOT split Slice 3's future 18+/Vault
  * gate into a second, separate Action. Instead, this ONE Action is written
- * tier-parameterized from the start: a TIERS config object (see below) holds
- * the per-tier values (scope strings, ACR URN, AMR, app_metadata field name,
- * Persona template secret name, audience), and the shared logic — the
- * requested-scopes gate check, the app_metadata check pattern, the Persona
- * redirect URL construction, the inquiry validation shape, and the claim-
- * minting shape — is written ONCE as internal functions that take a `tier`
- * config argument. Slice 3 adds a second entry to TIERS and a second
- * scope-check branch; it does not add a second Action file, and no Module is
- * needed because there is only ever one consumer (this file) of the shared
- * functions. Rationale: two Actions (even sharing a Module) means
- * maintaining two bindings/ordering in the Post-Login Flow editor plus a
- * third versioned artifact (the Module itself, with its own secrets/deploy
- * lifecycle) — real overhead this demo-scale project doesn't need when the
- * actual difference between tiers is a handful of parameter values, not
- * divergent logic.
+ * threshold-parameterized from the start.
+ *
+ * REQUEST vs. RESULT (CORRECTED 2026-09-22 — see docs/slice2a-design-note.md
+ * Decision 2 "Request vs. result: THRESHOLDS/outcomes, not a flat TIERS map"
+ * for the full analysis; this replaces an earlier TIERS shape that baked
+ * "estimated"-specific values directly into a single '16plus' entry). The
+ * inbound login request only ever asks for an age THRESHOLD (16plus or
+ * 18plus) via scope/audience — it has no notion of estimated vs. verified.
+ * Which assurance OUTCOME was actually achieved (estimated vs. verified) is
+ * knowable only from Persona's back-channel inquiry response in
+ * onContinuePostLogin, and different outcomes must mint different ACR
+ * URNs/app_metadata fields. The config below is therefore split into
+ * THRESHOLDS (request-side: scopes/audience/template) each holding an
+ * ordered `outcomes` array (result-side: assurance label, ACR URN, AMR,
+ * app_metadata field, and the Persona verification type(s) required to
+ * achieve it), most-assured-first. `resolveAchievedOutcome()` walks that
+ * array against the verification types actually present on the inquiry and
+ * returns the first (highest) one that matches.
+ *
+ * OPEN ITEM — NOT YET CONFIRMED AGAINST PERSONA'S REAL API: whether a single
+ * Persona inquiry/template can return verification records supporting more
+ * than one outcome (making a genuinely result-side "estimated vs. verified"
+ * possible from one template), or whether each outcome requires its own,
+ * separately-selected template decided at request time. This note's own
+ * Decision 1 text already assumes the latter (document check + facial
+ * verification as a heavier, separate template for `verified`), but that
+ * assumption has never been checked against docs.withpersona.com. Slice 2a
+ * therefore populates only ONE outcome (`estimated`) per threshold — do not
+ * add a `verified` outcome below with guessed values; get `persona-specialist`
+ * to confirm against Persona's real docs first.
+ *
+ * A THRESHOLDS config object (see below) holds the per-threshold values
+ * (scope strings, audience, Persona template secret name) plus each
+ * threshold's `outcomes` array, and the shared logic — the requested-scopes
+ * gate check, the app_metadata check pattern (now hierarchy-aware — see
+ * "already satisfied" below), the Persona redirect URL construction, the
+ * outcome-resolution shape, and the claim-minting shape — is written ONCE as
+ * internal functions that take a `threshold` config argument. Slice 3 adds a
+ * second entry to THRESHOLDS and a second scope-check branch; it does not
+ * add a second Action file, and no Module is needed because there is only
+ * ever one consumer (this file) of the shared functions. Rationale: two
+ * Actions (even sharing a Module) means maintaining two bindings/ordering in
+ * the Post-Login Flow editor plus a third versioned artifact (the Module
+ * itself, with its own secrets/deploy lifecycle) — real overhead this
+ * demo-scale project doesn't need when the actual difference between
+ * thresholds is a handful of parameter values, not divergent logic.
  *
  * CLAIM PLACEMENT: `acr` and `amr` are Auth0-RESERVED claim names — calling
  * api.idToken.setCustomClaim('acr'/'amr', ...) or api.accessToken.setCustomClaim('acr'/'amr', ...)
@@ -204,73 +235,152 @@ This value isn't sensitive on its own, but Auth0 Actions have no separate non-se
  * Query parameters and endpoints are hyphenated (e.g., inquiry-template-id, not template_id).
  */
 
-// TIER CONFIG — the single point of tier-specific data. Slice 2a activates
-// only the '16plus' entry; Slice 3 adds an '18plus' (Vault) entry here and
-// nothing else needs to change structurally. Everything below this object
-// is written generically against `tier`, never against a hardcoded ACR/scope
-// string, specifically so Slice 3 is a data change, not a restructure.
-const TIERS = {
+// HIERARCHY — mirrors Principle 4 of docs/solutionArchitecture.md exactly:
+// one-directional, most-assured-first. Used both to check whether a user
+// already satisfies a requested threshold via a HIGHER app_metadata field
+// than the one that threshold's own outcomes would write, and to fill in
+// hierarchy-implied booleans on the osa/claims mint. This list is the single
+// source of truth for "what implies what" — nothing else in this file
+// hardcodes the ordering.
+const ASSURANCE_HIERARCHY = ['18plus_verified', '16plus_verified', '16plus_estimated'];
+
+// THRESHOLD CONFIG — the single point of request-side data (what the login
+// asked for) plus each threshold's ordered, result-side `outcomes` (what
+// Persona's response can actually establish). Slice 2a activates only the
+// '16plus' entry, with exactly one outcome ('estimated') — see the OPEN ITEM
+// comment above the code block for why a 'verified' outcome is not added
+// here yet. Slice 3 adds an '18plus' entry; nothing else needs to change
+// structurally. Everything below this object is written generically against
+// `threshold`, never against a hardcoded ACR/scope/app_metadata string.
+const THRESHOLDS = {
   '16plus': {
     scopes: ['read:community_lounge', 'write:community_lounge'],
-    acrUrn: 'urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated',
-    amr: ['facliv'],
-    appMetadataField: '16plus_estimated',
-    appMetadataInquiryIdField: '16plus_estimated_inquiry_id',
-    appMetadataDateField: '16plus_estimated_date',
-    appMetadataMethodField: '16plus_estimated_method',
-    verificationMethod: 'persona_facial',
-    trustFramework: 'au_osa_2021_part4a',
     personaTemplateIdSecretName: 'PERSONA_TEMPLATE_ID', // Slice 3 will add e.g. PERSONA_TEMPLATE_ID_18PLUS
-    personaVerificationType: 'verification/selfie'
+    // Ordered most-assured-first. resolveAchievedOutcome() returns the FIRST
+    // entry whose requiredVerificationTypes are all present on the inquiry.
+    // Only 'estimated' exists for Slice 2a — do not add 'verified' here with
+    // guessed values; confirm against Persona's real API first (see the
+    // OPEN ITEM comment above).
+    outcomes: [
+      {
+        assurance: 'estimated',
+        appMetadataField: '16plus_estimated',
+        appMetadataInquiryIdField: '16plus_estimated_inquiry_id',
+        appMetadataDateField: '16plus_estimated_date',
+        appMetadataMethodField: '16plus_estimated_method',
+        acrUrn: 'urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated',
+        amr: ['facliv'],
+        verificationMethod: 'persona_facial',
+        trustFramework: 'au_osa_2021_part4a',
+        requiredVerificationTypes: ['verification/selfie']
+      }
+      // { assurance: 'verified', appMetadataField: '16plus_verified', ... } —
+      // NOT added yet. See OPEN ITEM above: unconfirmed whether this needs a
+      // second Persona template (request-side) or is derivable from this
+      // same inquiry's response (result-side).
+    ]
   }
-  // '18plus': { ... } — added in Slice 3 (Vault gate). Same shape, different
-  // values: scopes: ['access:collectors_vault'], acrUrn: '...:part9:18plus:verified',
-  // appMetadataField: '18plus_verified', personaTemplateIdSecretName:
-  // 'PERSONA_TEMPLATE_ID_18PLUS', etc. No other code in this file changes.
+  // '18plus': { scopes: ['access:collectors_vault'], outcomes: [...] } —
+  // added in Slice 3 (Vault gate). Same shape. No other code in this file
+  // changes.
 };
 
-// Given this login's requested_scopes, find which tier (if any) was asked
-// for. Returns the tier key ('16plus', '18plus', ...) or null. This is the
-// ONE place that inspects event.transaction.requested_scopes — both
-// onExecutePostLogin and onContinuePostLogin call it, rather than repeating
-// the same array-includes check per tier.
-function findRequestedTier(event) {
+// Given this login's requested_scopes, find which threshold (if any) was
+// asked for. Returns the threshold key ('16plus', '18plus', ...) or null.
+// This is the ONE place that inspects event.transaction.requested_scopes —
+// both onExecutePostLogin and onContinuePostLogin call it, rather than
+// repeating the same array-includes check per threshold. Note this resolves
+// the REQUEST only — it says nothing about which assurance outcome the user
+// might already hold; see alreadySatisfiesThreshold() for that.
+function findRequestedThreshold(event) {
   const requestedScopes = (event.transaction && event.transaction.requested_scopes) || [];
-  return Object.keys(TIERS).find((tierKey) =>
-    TIERS[tierKey].scopes.some((s) => requestedScopes.includes(s))
+  return Object.keys(THRESHOLDS).find((key) =>
+    THRESHOLDS[key].scopes.some((s) => requestedScopes.includes(s))
   ) || null;
 }
 
-// Mints the four namespaced OSA claims onto the access token for the given
-// tier, from the durable app_metadata record. Called from both the "already
-// verified" path (onExecutePostLogin) and the "just verified" path
-// (onContinuePostLogin) so every token issued after this point carries the
-// same claim shape, for whichever tier was requested.
-function setOsaAccessTokenClaims(api, tier, appMetadata) {
-  const cfg = TIERS[tier];
-  const verified = !!(appMetadata && appMetadata[cfg.appMetadataField]);
-
-  api.accessToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/acr', cfg.acrUrn);
-  api.accessToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/amr', cfg.amr);
-  api.accessToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/claims', {
-    '16plus_estimated': !!(appMetadata && appMetadata['16plus_estimated']),
-    '16plus_verified': !!(appMetadata && appMetadata['16plus_verified']),
-    '18plus_verified': !!(appMetadata && appMetadata['18plus_verified'])
-  });
-  api.accessToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/verification', {
-    [cfg.appMetadataField]: verified ? {
-      trust_framework: cfg.trustFramework,
-      time: appMetadata[cfg.appMetadataDateField],
-      method: appMetadata[cfg.appMetadataMethodField] || cfg.verificationMethod,
-      provider: 'persona'
-    } : undefined
-  });
+// Does this user's existing app_metadata already satisfy the requested
+// threshold, via ANY outcome of that threshold OR any higher-assurance
+// app_metadata field per ASSURANCE_HIERARCHY (Principle 4)? Returns the
+// matching app_metadata field name (for provenance lookup) or null.
+// Hierarchy-aware per docs/slice2a-design-note.md Decision 2 "Hierarchy on
+// write": app_metadata itself is never denormalized, so a user who holds
+// only `18plus_verified` must still be recognized as satisfying a `16plus`
+// threshold request by walking the hierarchy here, not by expecting
+// `16plus_estimated` to also be `true` in app_metadata.
+function alreadySatisfiesThreshold(appMetadata, threshold) {
+  if (!appMetadata) return null;
+  const cfg = THRESHOLDS[threshold];
+  const thisThresholdFields = cfg.outcomes.map((o) => o.appMetadataField);
+  // Highest-assurance field the user actually holds, if any.
+  const heldField = ASSURANCE_HIERARCHY.find((field) => appMetadata[field]);
+  if (!heldField) return null;
+  // Held field satisfies this threshold if it's one of this threshold's own
+  // outcome fields, or if it sits ABOVE all of this threshold's outcomes in
+  // the hierarchy (e.g. 18plus_verified satisfies a 16plus request).
+  const heldRank = ASSURANCE_HIERARCHY.indexOf(heldField);
+  const lowestOwnRank = Math.max(...thisThresholdFields.map((f) => ASSURANCE_HIERARCHY.indexOf(f)));
+  return heldRank <= lowestOwnRank ? heldField : null;
 }
 
-// Builds the Persona hosted-UI redirect URL for the given tier. Shared
-// verbatim across tiers — only the template-id secret differs.
-function buildPersonaRedirectUrl(event, tier) {
-  const cfg = TIERS[tier];
+// Given the verification types actually present on a completed Persona
+// inquiry, returns the highest-assurance outcome (from this threshold's
+// `outcomes`, most-assured-first) whose requiredVerificationTypes are ALL
+// present. Returns null if none match (verification incomplete/insufficient).
+function resolveAchievedOutcome(thresholdCfg, verificationTypesPresent) {
+  return thresholdCfg.outcomes.find((outcome) =>
+    outcome.requiredVerificationTypes.every((t) => verificationTypesPresent.includes(t))
+  ) || null;
+}
+
+// Mints the four namespaced OSA claims onto the access token, given the
+// user's (possibly just-updated) app_metadata. Called from both the
+// "already satisfied" path (onExecutePostLogin) and the "just verified" path
+// (onContinuePostLogin) so every token issued after this point carries the
+// same claim shape. Unlike the app_metadata it reads from, this claim mint
+// IS hierarchy-aware (Principle 4 "layered on top of" independent storage —
+// see design note Decision 1/Decision 2): osa/claims fills in
+// hierarchy-implied `true` values even where app_metadata itself only has
+// the higher-level boolean set.
+function setOsaAccessTokenClaims(api, threshold, achievedOutcome, appMetadata) {
+  api.accessToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/acr', achievedOutcome.acrUrn);
+  api.accessToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/amr', achievedOutcome.amr);
+
+  // Highest-assurance field actually held in app_metadata (may be higher
+  // than achievedOutcome's own field, e.g. user already had 18plus_verified
+  // independently of this login's 16plus request).
+  const heldField = ASSURANCE_HIERARCHY.find((f) => appMetadata && appMetadata[f]) || achievedOutcome.appMetadataField;
+  const heldRank = ASSURANCE_HIERARCHY.indexOf(heldField);
+  const claims = {};
+  ASSURANCE_HIERARCHY.forEach((field, rank) => {
+    // A field is implied true if it's at or below (i.e. less-assured than or
+    // equal to) the highest-assurance field actually held — one-directional
+    // per Principle 4: 18plus_verified (rank 0) implies 16plus_verified
+    // (rank 1) and 16plus_estimated (rank 2), never the reverse.
+    claims[field] = rank >= heldRank;
+  });
+  api.accessToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/claims', claims);
+
+  // Provenance is NOT hierarchy-filled: only real, performed checks get a
+  // record. If the held field differs from a genuinely-recorded
+  // app_metadata check, there is no invented provenance for the
+  // hierarchy-implied lower fields.
+  const verification = {};
+  if (appMetadata && appMetadata[achievedOutcome.appMetadataField]) {
+    verification[achievedOutcome.appMetadataField] = {
+      trust_framework: achievedOutcome.trustFramework,
+      time: appMetadata[achievedOutcome.appMetadataDateField],
+      method: appMetadata[achievedOutcome.appMetadataMethodField] || achievedOutcome.verificationMethod,
+      provider: 'persona'
+    };
+  }
+  api.accessToken.setCustomClaim('https://claims.kitsunekollective.demo/osa/verification', verification);
+}
+
+// Builds the Persona hosted-UI redirect URL for the given threshold. Shared
+// verbatim across thresholds — only the template-id secret differs.
+function buildPersonaRedirectUrl(event, threshold) {
+  const cfg = THRESHOLDS[threshold];
   const personaTemplateId = event.secrets[cfg.personaTemplateIdSecretName];
   const personaHostedUrl = 'https://inquiry.withpersona.com/verify';
   const auth0Domain = event.secrets.AUTH0_DOMAIN; // e.g., your-tenant.us.auth0.com
@@ -288,61 +398,72 @@ exports.onExecutePostLogin = async (event, api) => {
   // event.transaction.requested_scopes is an array of strings: "the scopes
   // requested (if any) when starting this authentication flow" (Auth0
   // Post-Login Event Object reference). If this specific login did not
-  // request ANY tier's scope, this Action must do NOTHING ELSE: no
+  // request ANY threshold's scope, this Action must do NOTHING ELSE: no
   // app_metadata check, no Persona redirect, no claims minted. This is what
   // makes it step-up rather than always-on verification for every login
   // (e.g. a user just browsing/buying via the plain "Sign in" link, which
   // never requests these scopes, must be completely unaffected by this
   // Action).
-  const tier = findRequestedTier(event);
+  const threshold = findRequestedThreshold(event);
 
-  if (!tier) {
-    // Ordinary login — no tier's access was requested for this transaction.
-    // Return immediately without touching app_metadata or minting any
-    // namespaced claims.
+  if (!threshold) {
+    // Ordinary login — no threshold's access was requested for this
+    // transaction. Return immediately without touching app_metadata or
+    // minting any namespaced claims.
     return;
   }
 
-  const cfg = TIERS[tier];
+  const cfg = THRESHOLDS[threshold];
 
-  // Check if user already holds this tier's claim
-  if (event.user.app_metadata && event.user.app_metadata[cfg.appMetadataField]) {
-    // User already verified for this tier; mint the namespaced access-token claims and proceed
-    console.log(`User already holds ${cfg.appMetadataField} claim`);
-    setOsaAccessTokenClaims(api, tier, event.user.app_metadata);
+  // Check if user already holds an assurance level that satisfies this
+  // threshold — either one of this threshold's own outcomes, or a
+  // higher-assurance app_metadata field per ASSURANCE_HIERARCHY (Principle
+  // 4). E.g. a user who already holds 18plus_verified satisfies a 16plus
+  // request without ever having a 16plus_estimated field set.
+  const heldField = alreadySatisfiesThreshold(event.user.app_metadata, threshold);
+  if (heldField) {
+    // Already satisfied; mint the namespaced access-token claims and proceed.
+    // The achieved outcome used for ACR/AMR is this threshold's own
+    // (highest-assurance) outcome entry — the token still reports the ACR
+    // for the THRESHOLD being accessed, with osa/claims separately showing
+    // the fuller picture including any higher level actually held.
+    console.log(`User already satisfies '${threshold}' via app_metadata.${heldField}`);
+    setOsaAccessTokenClaims(api, threshold, cfg.outcomes[0], event.user.app_metadata);
     return;
   }
 
-  // User requested this tier's step-up but is missing the claim; check if we can redirect
+  // User requested this threshold's step-up but holds no qualifying
+  // assurance level; check if we can redirect
   if (!api.redirect.canRedirect()) {
     api.access.deny('Age verification required but redirect is not available');
     return;
   }
 
-  // Redirect to Persona hosted UI for this tier's inquiry.
+  // Redirect to Persona hosted UI for this threshold's inquiry.
   // IMPORTANT: Use inquiry.withpersona.com (not inquire)
-  // Template ID lives in a per-tier Secret, not a literal, so switching
+  // Template ID lives in a per-threshold Secret, not a literal, so switching
   // Persona templates is a dashboard edit, not a code change (see Step 2.3).
-  api.redirect.sendUserTo(buildPersonaRedirectUrl(event, tier));
+  api.redirect.sendUserTo(buildPersonaRedirectUrl(event, threshold));
 };
 
 exports.onContinuePostLogin = async (event, api) => {
   // This handler resumes after Persona redirects back to Auth0's /continue endpoint.
   // event.transaction.requested_scopes is not documented as guaranteed to
-  // persist verbatim across the redirect, so re-derive the tier defensively
-  // here too rather than assume it carried over unchanged from onExecutePostLogin.
-  const tier = findRequestedTier(event);
+  // persist verbatim across the redirect, so re-derive the threshold
+  // defensively here too rather than assume it carried over unchanged from
+  // onExecutePostLogin.
+  const threshold = findRequestedThreshold(event);
 
-  if (!tier) {
+  if (!threshold) {
     // Defensive: should not happen (onExecutePostLogin only redirects to
-    // Persona when a tier was found), but fail safe rather than guess a tier.
+    // Persona when a threshold was found), but fail safe rather than guess.
     api.redirect.sendUserTo('https://your-domain/statutory-restriction', {
-      query: { reason: 'missing_tier_context' }
+      query: { reason: 'missing_threshold_context' }
     });
     return;
   }
 
-  const cfg = TIERS[tier];
+  const cfg = THRESHOLDS[threshold];
 
   // IMPORTANT: The callback parameter is hyphenated: inquiry-id (not inquiry_id)
   const inquiryId = event.request.query['inquiry-id'];
@@ -393,38 +514,55 @@ exports.onContinuePostLogin = async (event, api) => {
       return;
     }
 
-    // Verify verification type matches this tier's expected check
-    // IMPORTANT: Only grant the claim if the expected verification was actually performed
-    // Location: data.relationships.verifications[].type (only populated with ?include=verifications)
+    // Resolve which OUTCOME (assurance level) this threshold's inquiry
+    // actually achieved, from the verification types present on the
+    // response. Location: data.relationships.verifications[].type (only
+    // populated with ?include=verifications). This walks cfg.outcomes
+    // most-assured-first and returns the first fully-matched outcome — see
+    // docs/slice2a-design-note.md Decision 2 "Request vs. result" for why
+    // this is resolved here (result-side) rather than fixed by the
+    // threshold config (request-side). For Slice 2a, cfg.outcomes has
+    // exactly one entry ('estimated'), so this is equivalent in behavior to
+    // the old single-verification-type check — the restructure only matters
+    // once a second outcome is added (pending the OPEN ITEM above).
     const verifications = inquiryData.relationships?.verifications?.data || [];
-    const hasExpectedVerification = verifications.some(v => v.type === cfg.personaVerificationType);
+    const verificationTypesPresent = verifications.map(v => v.type);
+    const achievedOutcome = resolveAchievedOutcome(cfg, verificationTypesPresent);
 
-    if (!hasExpectedVerification) {
-      console.error(`Expected verification type ${cfg.personaVerificationType} not found for inquiry ${inquiryId}`);
+    if (!achievedOutcome) {
+      console.error(`No matching outcome for threshold '${threshold}'; verification types present: ${verificationTypesPresent.join(', ') || '(none)'}`);
       api.redirect.sendUserTo('https://your-domain/statutory-restriction', {
-        query: { reason: 'no_selfie_verification' }
+        query: { reason: 'no_qualifying_verification' }
       });
       return;
     }
 
-    // Verification succeeded; write to app_metadata (durable source of truth)
+    // Verification succeeded; write to app_metadata (durable source of
+    // truth) using the ACHIEVED outcome's field names — NOT the threshold's
+    // first/default outcome. This is what lets a single 16plus inquiry
+    // write to 16plus_verified instead of 16plus_estimated if that outcome
+    // is what was actually achieved (once a 'verified' outcome exists).
+    // Per Decision 2 "Hierarchy on write": app_metadata is written ONLY for
+    // the achieved outcome's own field — lower, hierarchy-implied fields are
+    // NOT also set here. The hierarchy is applied at read/mint time only
+    // (alreadySatisfiesThreshold, setOsaAccessTokenClaims), not on write.
     const verifiedAt = new Date().toISOString();
-    api.user.setAppMetadata(cfg.appMetadataField, true);
-    api.user.setAppMetadata(cfg.appMetadataInquiryIdField, inquiryId);
-    api.user.setAppMetadata(cfg.appMetadataDateField, verifiedAt);
-    api.user.setAppMetadata(cfg.appMetadataMethodField, cfg.verificationMethod);
+    api.user.setAppMetadata(achievedOutcome.appMetadataField, true);
+    api.user.setAppMetadata(achievedOutcome.appMetadataInquiryIdField, inquiryId);
+    api.user.setAppMetadata(achievedOutcome.appMetadataDateField, verifiedAt);
+    api.user.setAppMetadata(achievedOutcome.appMetadataMethodField, achievedOutcome.verificationMethod);
 
     // Mint the namespaced OSA claims onto the access token now that
     // app_metadata reflects the fresh verification. event.user.app_metadata reflects the
     // state at login start, not this write, so pass the merged values explicitly.
-    setOsaAccessTokenClaims(api, tier, {
+    setOsaAccessTokenClaims(api, threshold, achievedOutcome, {
       ...event.user.app_metadata,
-      [cfg.appMetadataField]: true,
-      [cfg.appMetadataDateField]: verifiedAt,
-      [cfg.appMetadataMethodField]: cfg.verificationMethod
+      [achievedOutcome.appMetadataField]: true,
+      [achievedOutcome.appMetadataDateField]: verifiedAt,
+      [achievedOutcome.appMetadataMethodField]: achievedOutcome.verificationMethod
     });
 
-    console.log(`Age verification successful for user ${event.user.user_id}; tier ${tier}; inquiry ${inquiryId}`);
+    console.log(`Age verification successful for user ${event.user.user_id}; threshold ${threshold}; outcome ${achievedOutcome.assurance}; inquiry ${inquiryId}`);
 
   } catch (error) {
     console.error(`Persona validation error: ${error.message}`);
@@ -598,11 +736,11 @@ Example error reasons from the Action code:
    - `content-type: application/json`
 2. Ensure the API key format is `persona_sandbox_...` or `persona_production_...` (and matches your Persona environment)
 
-### Issue: User is immediately redirected to `/statutory-restriction` with `reason=no_selfie_verification`
+### Issue: User is immediately redirected to `/statutory-restriction` with `reason=no_qualifying_verification`
 
 **Possible causes:**
 - The back-channel call is missing `?include=verifications` query parameter, so verification data is not populated
-- The verification type is not `verification/selfie` (e.g., user completed a different verification type)
+- The verification type is not `verification/selfie` (e.g., user completed a different verification type) — for Slice 2a's single `estimated` outcome, this is the only `requiredVerificationTypes` entry, so anything else present means `resolveAchievedOutcome()` found no match
 
 **Solution:**
 1. **Critical:** Ensure the Persona API URL includes `?include=verifications`: `https://api.withpersona.com/api/v1/inquiries/{id}?include=verifications`
@@ -612,7 +750,7 @@ Example error reasons from the Action code:
 ### Issue: Access token does not include the namespaced OSA claims
 
 **Possible causes:**
-- The `setOsaAccessTokenClaims()` call is missing from one of the two code paths (`onExecutePostLogin`'s already-verified branch, or `onContinuePostLogin`'s freshly-verified branch) — both must call it with the same `tier` returned by `findRequestedTier(event)`
+- The `setOsaAccessTokenClaims()` call is missing from one of the two code paths (`onExecutePostLogin`'s already-satisfied branch, or `onContinuePostLogin`'s freshly-verified branch) — both must call it with the same `threshold` returned by `findRequestedThreshold(event)`, and with the outcome that's actually relevant (the threshold's own outcome for the already-satisfied path, or the resolved `achievedOutcome` for the freshly-verified path)
 - You're inspecting the **ID token** instead of the **access token** — the claims are set via `api.accessToken.setCustomClaim(...)` only, and will never appear on the ID token
 - You're inspecting a claim using the literal name `acr`/`amr` instead of the namespaced `https://claims.kitsunekollective.demo/osa/acr` / `.../osa/amr` — `acr`/`amr` are Auth0-reserved and are never set literally, so looking for them by that name will always come back empty
 - The storefront is not requesting an access token for the `https://api.kitsunekollective.demo/community-lounge` audience (without an `audience` parameter, Auth0 may return an opaque access token with no claims at all, or a token for the wrong resource)

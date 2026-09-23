@@ -4,7 +4,9 @@
 
 ## Component Architecture
 
-The full statutory/component model (3-tier access, OSA classification per tier, and the end-to-end integration diagram covering the Next.js app, Auth0 tenant, Persona/ConnectID, and the MCP server) is defined in `docs/KitsuneKollective_PRD.md` §§1–3 and is not duplicated here — treat those diagrams as the authoritative high-level picture.
+The full statutory/component model (3-tier access, OSA classification per tier, and the end-to-end integration diagram covering the Next.js app, Auth0 tenant, Persona/ConnectID, and the MCP server) is defined in `docs/KitsuneKollective_PRD.md` §§1–3 and is not duplicated here — treat those diagrams as the authoritative high-level picture for the component model.
+
+**Superseded PRD content (claim shape and trigger mechanism):** the PRD's OIDC/JWT illustrations — the `acr_values`-in-the-authorize-request step in its architecture diagram, its Post-Login Action description ("checks requested `event.transaction.acr_values`"), its §5.2 sample JWT payload (showing literal `acr`/`amr` claims and three flat `osa/16plus/estimated`-style booleans), and its §5.3 `WWW-Authenticate` example (`acr_values=...`) — are all superseded by this project's actual decisions and must not be treated as current: `acr`/`amr` are Auth0-reserved claim names that silently no-op and are never set literally (Principle 8; `slice2a-design-note.md` Decision 6), the durable per-level booleans are carried inside the single namespaced `osa/claims` object alongside `osa/acr`/`osa/amr`/`osa/verification` (Principle 4; Decision 1), and the request-side step-up trigger is the requested `scope`/`audience`, never `acr_values` (`slice2a-design-note.md` Decision 2). The PRD is left as-authored per this project's documentation convention (superseded content is noted where it's superseded, not edited into the original); this paragraph is that note.
 
 This document adds the cross-slice detail the PRD's diagrams don't carry: how the pieces the PRD names actually pass a caller's identity and authorization context down to the shared domain logic, across both the browser and MCP entry points.
 
