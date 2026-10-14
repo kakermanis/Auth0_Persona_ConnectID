@@ -1,159 +1,98 @@
-# Independent Compliance Review: Decision 4 (ConnectID Claim Collapsing)
+# ConnectID Verification: Claim and Token Mapping
 
-**Owner:** osa-compliance-specialist  
-**Scope:** Independent critical review of Decision 4's approach to claim collapsing  
-**Date:** 2026-09-16  
-**Status:** REQUIRES REVISION
+**Owner:** `oauth-oidc-jwt-specialist` (collaborating with `connectid-specialist` for ConnectID platform facts and `osa-compliance-specialist` for how the Act maps to these standards). **Scope:** the standards-oriented record of how a ConnectID-completed verification is expressed in the access token and `app_metadata` (method label, assurance level, why no existing registered value is borrowed, how the claim shape relates to RFC 8176, OIDC Core and RFC 7519), what the Sandbox inspection observed for ConnectID, and the one open fact recorded here (ConnectID accreditation). For the decisions and their rationale, see [`slice2a-design-note.md`](slice2a-design-note.md) (Decisions 1, 3, 4; Open Questions 3, 4, 7, 8); for the durable architecture, see [`solutionArchitecture.md`](solutionArchitecture.md) (Principles 4, 8, 9). Persona API detail is in [`slice2a-persona-verification.md`](slice2a-persona-verification.md) and is not restated here.
 
----
-
-## Executive Summary
-
-Decision 4's approach of collapsing ConnectID (bank-backed identity) and Persona (facial liveness) into a single `16plus_estimated` claim **creates a material audit-defensibility gap**. Specifically: the design acknowledges that both methods should produce *different* AMR values (`connect_id`+`bank_id` vs. `facial_liveness`) but **fails to specify what AMR gets issued in the token when the ConnectID path completes**. This ambiguity violates the audit-transparency principle this entire project is designed to demonstrate.
-
-The gap is not fatal, but it must be resolved *before* Slice 2a-ii implementation begins. The fix is straightforward: explicitly specify that the ConnectID completion path issues `amr=["connect_id","bank_id"]` *even though* the ACR remains `urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated`.
+**Status:** Mapping specified for the 16+ template and observation-supported there. `connect_id_over_18`, the failing/under-age run and the field-population guarantee remain unverified (see "Verified vs unverified"). ConnectID accreditation (design note, Open Question 3) is open. Re-signatures by `solution-architect` and `osa-compliance-specialist` against the design note are pending.
 
 ---
 
-## Detailed Findings
+## How a ConnectID result is expressed
 
-### 1. The Collapsing Decision as Stated
+| Where | Value |
+|---|---|
+| `https://claims.kitsunekollective.demo/osa/ivm` | `["connectid"]` |
+| `https://claims.kitsunekollective.demo/osa/amr` | `[]` |
+| Level (16+ template) | `16plus_verified`, ACR `urn:kitsunekollective:au:osa:2021:part4a:16plus:verified` |
+| Level (18+ template) | `18plus_verified`, ACR `urn:kitsunekollective:au:osa:2021:part9:18plus:verified` (PROVISIONAL, see below) |
+| `app_metadata.osa.verifications[].method` | `connectid` |
 
-Decision 4 argues that both paths should resolve to the same semantic gate (`16plus_estimated`), with the method recorded only in `app_metadata.16plus_estimated_method` (either `'persona_facial'` or `'connectid'`). The justification:
+The Action's validation rule (verification set exactly `{verification/digital-id-connect-id}`, status `passed`, and the threshold inquiry field boolean `true`) is specified in design note Decision 3 ("Level computation" and "ConnectID rules") and is not restated. The method is provenance only: access is decided solely by `aud` + `scope` + `osa/claims` (design note, Decision 1, "Consumer check"). Only the non-PII record (level, method, inquiry ID, date) is stored (s 63F; design note Decision 1).
 
-> "Storing both methods under one claim simplifies token size and claim logic. The `app_metadata.16plus_estimated_method` field records which path was taken for audit purposes; `oauth-oidc-jwt-specialist` and `osa-compliance-specialist` confirm this level of detail is audit-sufficient and does not require distinct claim names."
+## Standards rationale
 
-This reasoning is **sound in principle** — recording the method in `app_metadata` is legitimate audit data. But the implementation is **incomplete**.
+**Why `ivm` and not `amr`.** `amr` in OIDC Core §2 is a "JSON array of strings that are identifiers for authentication methods used in the authentication." RFC 8176 defines the registered values (`face`, `fpt`, `pwd`, `otp`, `sc`, and so on) and every one is a way a user authenticates; none addresses identity proofing, bank-backed or Digital-ID checks. ConnectID establishes who a person is (an identity-verification method), not how this session authenticated, so it is kept out of `amr` and `osa/amr` is `[]`. The `ivm` claim of `draft-skyfire-oauth-id-verification-02` is defined as "a JSON array of case-sensitive strings that are identifiers for identity verification methods used" and parallels `amr` in syntax; a value's presence means the method succeeded, which matches how `connectid` is used (recorded only on a validated success).
 
-### 2. The Specification Gap: AMR Ambiguity
+**Why `connectid` is an unregistered, agreed value.** The draft's registered values (§3.2) are `dbv`, `dbv1`, `dbvm`, `dig`, `phy`, `sec`, `inp`, `vid`. None describes ConnectID accurately:
 
-**The problem:**
+- `dbv` is a check of personal data against consumer-reporting sources; ConnectID is a privately operated, bank-backed identity exchange, not that.
+- `dig` is "Digital ID Document Verification (for example Mobile Driver's Licenses)"; ConnectID is not a document verification, so `dig` is not borrowed either.
 
-Decision 1 specifies:  
-> "**AMR values for this ACR:** `["facial_liveness"]`"
+The draft says values SHOULD come from the registry but that, for unregistered values, "parties using this claim will need to agree upon the meanings," which "may be context specific." `connectid` is such an agreed value between this project's Action and its consumers. No `x-` prefix is used (neither draft nor OIDC Core prescribes one). The value is 9 characters; the drafts recommend registered names of no more than 8, which is a registration guideline and does not bind an agreed private value. If a registered value for bank-backed Digital ID appears, replace `connectid` with it.
 
-This is stated as *the* AMR for `16plus_estimated`, implicitly applying to all paths that produce this ACR.
+**Why the claim name is namespaced.** `ivm` is defined only by an Internet-Draft, so it is not in the IANA JWT Claims registry. RFC 7519 §4.2 says a Public Claim Name should be registered or contain a Collision-Resistant Name, and §4.3 warns that Private Claim Names "are subject to collision and should be used with caution." The URI-style name `https://claims.kitsunekollective.demo/osa/ivm` is a Collision-Resistant Name under a domain the project controls (the `.demo` host is a placeholder; the control requirement in §4.2 would need to hold for any real namespace).
 
-Decision 4 acknowledges:  
-> "The PRD's AMR values account for this: `connect_id` + `bank_id` are the same regardless of whether we're verifying 16+ or 18+."
+**Why `acr` and `amr` are not set literally.** They are Auth0-reserved claim names in the access token (setting them silently no-ops), hence the namespaced `osa/acr` and `osa/amr`. OIDC Core defines `acr` and `amr` as ID Token claims; this design places analogues in the audience access token only, so these are project-defined claims that borrow OIDC's vocabulary, not OIDC's `acr`/`amr`. The ACR values are URNs under the project's own namespace, consistent with OIDC Core §2 (absolute URI as `acr` value).
 
-This signals that ConnectID *should* produce different AMR values, but **the document never explicitly states what those AMR values are when ConnectID completes in the 16+ flow**. 
+**Level mapping.** A ConnectID result maps to `*_verified` and never to `*_estimated`: vendor material implies the age outcome rests on identity previously verified with the user's bank, whereas only the selfie path is a statistical estimate. That bank-verified basis is implied by vendor material (the user authenticates in their bank app; the bank must have verified their identity within the past five years; age is "confirmed using enrollment details with a trusted financial institution"), not stated in an API reference. The ACR URN names the statutory basis (`part4a` / `part9`) and the assurance, and asserts nothing about adequacy under s 108 (design note, Open Question 1). The two-axis closure and mint rule are in design note Decision 1.
 
-**The resulting ambiguity:**
+**Boundary with scope.** `scope` remains the authorization grant (RFC 6749 §3.3) and `osa/claims` the assurance fact; the method claims are neither. No gate may read `osa/ivm`.
 
-When a user completes the ConnectID path in Slice 2a:
-- Is the token issued with `amr=["facial_liveness"]` (the stated AMR for `16plus_estimated`)?
-- Or is it issued with `amr=["connect_id","bank_id"]` (the method-specific AMR)?
-- Or is this unspecified and left to implementation-time guessing?
+## s 63DB relevance
 
-This is not an edge case; it is the **core authentication metadata layer** that distinguishes methods at the token level.
+The s 63DB position is recorded in [`slice2a-design-note.md`](slice2a-design-note.md), "4. ConnectID and s 63DB". Consequence for this document: until the accreditation fact (Open Question 3 below) is resolved, ConnectID is treated as a restricted means, and selfie is the non-government alternative.
 
-### 3. Why This Is an Audit-Defensibility Problem
+## What the Sandbox inspection observed
 
-This project's stated purpose (from Decision 5 and the overall design note) is to **demonstrate compliant, auditable age-verification**. The key audit question, per the human's challenge:
+From the read-only `scripts/persona-inspect/` runs, on the 16+ template. Persona-side detail: [`slice2a-persona-verification.md`](slice2a-persona-verification.md).
 
-> "If a regulator or auditor later asked 'how do you know this specific user's 16+ status was verified, and by what method, from the TOKEN alone' — does burying the method inside app_metadata create a real gap?"
+- The ConnectID result appears as a single `verification/digital-id-connect-id` with status `passed`. A selfie-completed inquiry from the same template shows only `verification/selfie`, so the methods are distinguishable by verification type.
+- That verification has no checks and no age attribute.
+- The age outcome is the inquiry field `connect_id_over_16`, observed boolean `true` on the 16+ template (null on the selfie path).
+- `connect_id_over_18` on the 18+ template is unobserved.
+- Inquiry status observed was `completed` only.
 
-**The gap is real, and the current design doesn't fully resolve it:**
+**Vendor statements (marketing and help-centre material, not API reference).** Per the [Persona/ConnectID press release](https://www.prnewswire.com/news-releases/persona-and-connectid-deliver-privacy-first-age-verification-for-the-australian-market-302747476.html) and the [Persona help article](https://help.withpersona.com/articles/4uFdUiZQuA2OqdGvNtBBC3), the relying party receives only an "Over 16" / "Over 18" claim, with no name, date of birth or documents. The over-18 claim appears only as a press-release example; Persona's help page gives detail only for over-16.
 
-- **What the token says:** The JWT will contain `acr=urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated` and a custom claim `16plus_estimated=true`.
-- **Where the method is buried:** The `app_metadata.16plus_estimated_method` field (not in the token, not in standard OIDC claims).
-- **What AMR says:** Ambiguous for the ConnectID path; unspecified whether it reflects the actual verification method used.
+**Eligibility limit (design consideration).** Vendor material says ConnectID requires an Australian bank account at a participating bank (CommBank, NAB, Westpac and ANZ Plus are named), and Persona notes weaker coverage for 16-17 year olds. The ConnectID path may therefore fail for many users, which is a further reason the selfie alternative must always remain offered.
+- The redirect-URL value (`connect-id-over-16`) is unsigned and is never evidence; only `inquiry-id` is read from the callback.
 
-**Per OIDC standards (RFC 8176):**
-- `amr` (Authentication Methods Reference) is *specifically* the standard mechanism for recording which authentication methods were used *in the token itself*, at the time of issuance.
-- `amr` is typically an array: `["facial_liveness"]` for Persona, `["connect_id","bank_id"]` for ConnectID.
-- The ACR (assurance level) can be the same even if AMR differs, because ACR describes the *outcome* ("16+ estimated") while AMR describes the *method* ("facial liveness" or "bank-backed identity").
+## Open fact recorded here: ConnectID accreditation (Open Question 3)
 
-**The audit story the current design tells:**
+Factual owner: `connectid-specialist`. This document only records it.
 
-1. Auditor looks at a user's token: `{ acr: "urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated", amr: ??? }`
-2. The auditor asks: "Which verification method was actually used?"
-3. The current design's answer: "Look in Auth0 `app_metadata.16plus_estimated_method` (backend data, not in the token)."
-4. This is *defensible* (the method is recorded), but it's not the *best practice* for a compliance demonstration.
+**Why it matters.** The accreditation fact determines how ConnectID is treated under s 63DB (see the section above). This document describes ConnectID as bank-backed and privately operated, and does not characterise it as government-backed.
 
-**Why AMR matters:** The whole reason AMR exists is so that an *external auditor* can look at a token and understand which methods were used *without needing access to Auth0's database*. Burying the actual method in `app_metadata` forces auditors to ask for backend access or trust that the method field wasn't tampered with post-issuance.
+**Current state of knowledge (not established).**
+- ConnectID is described by Australian Payments Plus and Persona as "the first non-government identity exchange accredited by the Australian Government" ([press release](https://www.prnewswire.com/news-releases/persona-and-connectid-deliver-privacy-first-age-verification-for-the-australian-market-302747476.html)). That is a vendor claim, not an established fact.
+- It is a privately operated, bank-backed identity exchange (Australian Payments Plus: BPAY, eftpos, NPP Australia). Any accreditation is for that exchange service, not necessarily for the age-claim product. A digitalidsystem.gov.au search snippet says accreditation "doesn't extend to other operators of the network" (snippet only; the page could not be opened).
+- Secondary sources (GT Law, AU10TIX, Allens) are consistent with accreditation of the exchange.
+- Primary register NOT read: the ACCC Digital ID Accredited Entities Register page returned 403 and digitalidsystem.gov.au timed out. Register to check: https://www.accc.gov.au/by-industry/digital-platforms-and-services/digital-id-regulation.
 
-### 4. Does the Existing Design Actually Specify Different AMR Values?
+**Working conclusion.** Likely accredited as an exchange (TDIF lineage and Digital ID Act 2024 transition), but unconfirmed. The question stays open. Factual owner of resolving it: `connectid-specialist` (or the user checking the register). The ACCC register finding will be recorded here once checked.
 
-**Close reading of the document:**
+## Verified vs unverified
 
-- Decision 1: AMR for the `16plus_estimated` ACR is `["facial_liveness"]`. ✓ Clear.
-- Decision 2: Post-Login Action issues tokens with the correct ACR, AMR, custom claims. ✓ Clear in principle.
-- Decision 3: Persona path stores `method='persona_facial'` in `app_metadata`. ✓ Clear.
-- Decision 4: ConnectID path stores `method='connectid'` in `app_metadata`, but **no explicit AMR specification for this path**. ✗ Ambiguous.
-- Implications section: No mention of AMR being different per method.
+**Observed (16+ template):** ConnectID is a distinct verification type separable from selfie; a passed verification plus `connect_id_over_16 === true` is a server-readable affirmative result; `reference-id` and template ID are present on the inquiry.
 
-**Verdict:** The document does NOT explicitly specify that the ConnectID path issues a different AMR. This is the gap.
+**User-confirmed, not independently verified:** the field is written by the Persona inquiry flow and cannot be overwritten by the user. Persona documentation says template fields can be set by user input, prefill, API update or redirect return, so the dual condition (passed verification AND field true) is retained as defence. Recommended, non-blocking: ask Persona support to document how the field is populated.
 
-### 5. Would Distinct Claim Names (Alternatives) Be Better?
+**Unverified (must not be assumed):**
 
-The note considered but rejected distinct claim names (`16plus_estimated_facial` vs `16plus_estimated_bank` or treating ConnectID as `16plus_verified`). Let me evaluate:
+- `connect_id_over_18` on the 18+ template, so `18plus_verified` via ConnectID is PROVISIONAL (Open Question 4).
+- A failing, abandoned or under-age ConnectID run, so under-age cannot yet be distinguished affirmatively from a technical failure (Open Question 7; design note Decision 3, "Outcome rules").
+- Government ID: each verification is evaluated on its own and yields a level only on an affirmative age result in a documented, observed place; government ID has none observed, so a completed government-ID check yields no level (neutral message) until observed, and a government-ID plus selfie inquiry where only the selfie age check qualifies yields `*_estimated` with method `selfie`. When observed, the provisional mapping is `*_verified`, `osa/amr` `[]`, `osa/ivm` `["phy"]` (Open Question 8; design note, "3. Persona configuration: per age threshold, config-only extension" and criterion G).
+- ConnectID accreditation (Open Question 3).
 
-**Alternative 1: Distinct claim names**
-- Pro: Token-level distinction is immediate (auditor reads claim name, knows method).
-- Con: Token size grows (two separate claims instead of one), claim logic multiplies, and the semantic gate ("16+ estimated") is obscured by method names.
-- Con: Inconsistent with PRD §4.2's three-level independent storage model (estimated/verified/18plus), which implies one claim per assurance level, not per method.
+If a later run contradicts an observation above, return the finding to `persona-specialist` and `solution-architect`; do not map ConnectID to `*_verified` by inference.
 
-**Alternative 2: Treat ConnectID as `16plus_verified` instead of `16plus_estimated`**
-- Pro: Method is encoded in the ACR itself (verified = bank-backed, estimated = facial).
-- Con: Violates Decision 4's own reasoning: "both paths resolve to the same semantic gate for Tier 1: 'is the user 16+?'" Bank-backed verification is *higher* assurance, but Tier 1 doesn't require it, and offering it as the *only* higher gate would unfairly push high-friction bank auth onto users who just want social media access.
-- Con: Creates a false equivalence between ConnectID's assurance level for 16+ (age-only check) and for 18+ (full identity verification), muddying the semantics.
+## Standards sources checked
 
-**Verdict:** Distinct claim names are overkill; treating ConnectID as a separate assurance level (verified vs. estimated) conflates method with assurance semantics. The *original approach* (shared ACR, different AMR per method) is the right one — it just needs to be explicitly specified.
+Re-checked against the primary sources on 2026-10-14: RFC 8176 (rfc-editor.org), OIDC Core 1.0 (openid.net), RFC 7519 §§4.2-4.3 (rfc-editor.org), `draft-skyfire-oauth-id-verification-02` and `draft-skyfire-oauth-amr-values-02` (datatracker.ietf.org). Both drafts are active individual Internet-Drafts, not endorsed by the IETF, with no formal standing, and expire 5 April 2027; the `ivm` claim and its registry are therefore not yet standards.
 
-### 6. Resolution: What Should Change
-
-**Decision 4 should be revised to explicitly state:**
-
-In the ConnectID completion path (parallel to step 8 of Decision 2's end-to-end flow):
-
-> When the ConnectID flow completes and validation succeeds, the Auth0 Post-Login Action:
-> 1. Stores `app_metadata.16plus_estimated = true`, `app_metadata.16plus_estimated_method = 'connectid'`, and the inquiry metadata (date, reference ID).
-> 2. Issues an ID token + access token with **`acr=urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated`, `amr=["connect_id","bank_id"]`** (distinct from Persona's `amr=["facliv"]`), custom claim `https://claims.kitsunekollective.demo/osa/16plus/estimated=true`, and scopes including `read:community_lounge`.
-
-This ensures:
-- **Token-level method distinction:** An auditor or external system can read the token and see from the AMR array which method was used, without querying Auth0's backend.
-- **Audit defensibility:** The claim's semantic meaning (16+ estimated) is preserved in the ACR and custom claim, while the method is recorded both in AMR (token-level, standard OIDC) and in `app_metadata` (backend audit trail).
-- **Standards compliance:** AMR is used per RFC 8176 for its intended purpose (method recording at token issuance time).
-
-**Why this fix is minimal and non-breaking:**
-
-- The Persona path already specifies `amr=["facial_liveness"]` in Decision 1.
-- The ConnectID path should specify `amr=["connect_id","bank_id"]` to match the method.
-- Both remain under the same ACR, so the semantic gate ("16+ access for Lounge") is unchanged.
-- No changes to token size (AMR is already present; we're just populating it correctly per method).
-- The `app_metadata` method field is *also* retained, providing a backend audit trail independent of token inspection.
-
----
-
-## Compliance Verdict
-
-**Current state:** APPROVED WITH CONDITIONS is too lenient. The design is **APPROVED WITH REQUIRED REVISION** — specifically, Decision 4 must explicitly specify the AMR values issued by each verification path.
-
-**After revision (explicit AMR per method):** The design will be **APPROVED**. Both paths under one ACR with method-specific AMR is the correct pattern for audit-transparent age verification. It satisfies:
-
-- **s 63D (16+ gate):** ✓ Enforced at token layer; ACR claim gate confirms completion.
-- **s 63DB (non-government alternative):** ✓ Two methods presented equally; user chooses; AMR records which method was actually used.
-- **s 63F (data destruction & audit):** ✓ Personal data destroyed by Persona/ConnectID; Auth0 retains inquiry ID (audit reference) + method record (both in `app_metadata` and in token AMR).
-- **Audit defensibility:** ✓ Token-level AMR gives auditors method transparency without backend database access; `app_metadata` provides backend audit trail; method distinction is transparent at both levels.
-
----
-
-## Recommendation for Slice 2a-ii
-
-Do not implement Decision 4 as currently written. Before implementation begins:
-
-1. **Have `oauth-oidc-jwt-specialist` and `auth0-specialist` confirm:** What AMR array is issued when the ConnectID path completes? If it is *not* `["connect_id","bank_id"]`, escalate to `solution-architect` for a decision.
-2. **Update Decision 4** to explicitly state the ConnectID path's AMR (recommended: `["connect_id","bank_id"]`).
-3. **Verify** that the Auth0 Post-Login Action's `onContinuePostLogin` handler issues the correct AMR per completion method (Persona → `["facial_liveness"]`, ConnectID → `["connect_id","bank_id"]`).
-
----
+Not verified: the full text of OIDC Core §5.5 (claims request parameter), so no statement here relies on whether `acr`/`amr` may be requested outside the ID Token; RFC 7519 text was read only in short excerpts; the draft's exact wording on the 8-character name guideline beyond the summary retrieved.
 
 ## References
 
-- **OIDC AMR Registry (RFC 8176):** https://datatracker.ietf.org/doc/html/rfc8176  
-  Section 2 defines `amr` as "Authentication Methods References" — the standard claim for recording which methods were used.
-- **Slice 2a Design Note:** `docs/slice2a-design-note.md`, Decisions 1, 2, 3, 4
-- **Original OSA Compliance Concern:** Raised by human reviewer re: audit defensibility of claim collapsing; this review addresses the specific AMR gap that the original (self-simulated) compliance sign-off did not surface.
-
+- Design note: [`slice2a-design-note.md`](slice2a-design-note.md), Decisions 1, 3, 4; Open Questions 2, 3, 4, 7, 8.
+- Architecture: [`solutionArchitecture.md`](solutionArchitecture.md), Principles 4, 8, 9.
+- Persona API facts: [`slice2a-persona-verification.md`](slice2a-persona-verification.md), [`slice2a-persona-flow-confirmation.md`](slice2a-persona-flow-confirmation.md).

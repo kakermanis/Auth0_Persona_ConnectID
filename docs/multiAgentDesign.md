@@ -1,5 +1,7 @@
 # Multi-Agent Design
 
+**Owner:** main session / human. **Scope:** agent team design rationale (why this team shape). Contains no slice or architecture content; see `docs/buildPlan.md` and `docs/solutionArchitecture.md`.
+
 ## Problem
 
 Kitsune Kollectables is a 3-tier Anime/Pokémon retail and community platform demonstrating Australian Online Safety Act (OSA) compliance via Auth0, Persona, and ConnectID. The build spans a legal/regulatory domain (OSA statute), a protocol domain (OAuth/OIDC/JWT, ACR/AMR), two independent third-party identity verification integrations (Persona, ConnectID), a Next.js monorepo (storefront + middleware), a standalone MCP server for agentic shopping, and a content domain (Pokémon/Anime authenticity). No single generalist context can hold statute text, protocol spec detail, two vendor APIs, and two codebases at once without cross-contaminating decisions — a multi-agent split keeps each domain's reasoning uncontaminated by the others while still allowing convergence at defined checkpoints.

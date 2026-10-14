@@ -1,325 +1,277 @@
-# Test Plan — Slice 2a-ii: `/community` Route Guard
+# Test Plan — Slice 2a-ii: Gated-Route Guard and Action-Orchestrated Step-Up
 
-**Owner:** `testing-strategist`. **Scope:** test strategy and coverage for Slice 2a-ii's `/community` route guard and 16+ step-up verification flow (route gate only; community content is Slice 2b's scope). **Rationale:** see `docs/slice2a-design-note.md` Decisions 1–6 and `docs/solutionArchitecture.md` Principles 4, 6, and 8.
+**Owner:** `testing-strategist`. **Scope:** test strategy, boundaries, TDD seams, blocked-test register, manual checklist, and the test-completeness gate for Slice 2a-ii (the website guard for `/community` and `/vault`, and the Post-Login Action that orchestrates step-up). Community content is Slice 2b; `/vault` content stays the placeholder. **Rationale:** the design and acceptance criteria A–F are in [`slice2a-design-note.md`](slice2a-design-note.md); durable rules are `docs/solutionArchitecture.md` Principles 4, 8, 9. This plan links to them and does not restate their reasoning. Section references like "Decision 2" are to the design note.
 
-This test plan is written against the **agreed design** in `docs/slice2a-design-note.md` (signed off by `solution-architect` and `osa-compliance-specialist`) and defines test boundaries and coverage without writing code. Both `storefront-engineer` (building the guard) and `testing-strategist` (confirming completion) will reference this plan.
-
----
-
-## Route Guard: Functional Requirements Under Test
-
-The `/community` route (which will host the Lounge behind Slice 2a-ii) must:
-
-1. **Reject unauthenticated access** — redirect to Auth0 login requesting the Community Lounge `audience`/`scope` (`audience=https://api.kitsunekollective.demo/community-lounge&scope=openid profile read:community_lounge write:community_lounge`) — this is the step-up trigger per `docs/slice2a-design-note.md` Decision 2's 2026-09-22 correction; `acr_values` is not used as a trigger anywhere in this project
-2. **Reject authenticated-but-unverified access** — user has a valid session but does not hold the OSA claim; redirect to step-up verification
-3. **Accept authenticated-and-verified access** — user holds `https://claims.kitsunekollective.demo/osa/acr=urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated` (a namespaced output claim recording how the durable fact was established — not a trigger) on their Community Lounge API access token; render the page
-4. **Apply `returnTo` convention** — after successful step-up verification, user is returned to `/community` (or the original referring page per Principle 6), not a fixed landing page
-5. **Defend against malformed/missing claims** — if the token exists but the `osa/acr` claim is missing, malformed, or does not match the expected URN, treat as unverified (not a server error)
-
-**Claim structure being validated** (per Decision 1 and Decision 6):
-- Namespace: `https://claims.kitsunekollective.demo/osa/acr` (literal custom claim name; never `acr` — that is Auth0-reserved). This is the namespaced OUTPUT claim recording how the durable 16+ fact was established; it is read here, never sent as a request parameter — the route guard's redirect URL (below) carries no `acr_values`, only `audience`/`scope`.
-- Value: `urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated` (the only ACR accepted in Slice 2a-ii; higher tiers like `16plus:verified` will be added in Slice 3a but are not gated here)
-- Placement: on the Community Lounge API access token (`https://api.kitsunekollective.demo/community-lounge` audience) only, never on the ID token
-- Scope requirement: token must also carry at least one of `read:community_lounge` or `write:community_lounge` scope to be issued at all (scopes are independent of ACR per Decision 1 but are coupled at Post-Login issuance; a user with ACR but no scope cannot be issued a token)
-
-**ACR hierarchy note for Slice 2a-ii** (per Principle 4): Only `16plus:estimated` is offered in Slice 2a-ii; there is no `16plus:verified` path yet. The route guard checks for exact URN match (or, in future slices when `16plus:verified` exists and is higher in the hierarchy, for the required URN *or any higher assurance level*). For Slice 2a-ii, the gate is simply: "does the token carry this exact claim, yes or no?" — no hierarchy evaluation needed yet.
-
-**Scope-checking note** (per Decision 1): scopes are independent authorization concerns from ACR/assurance. The API middleware (not the route guard's responsibility, but mentioned for full context) will check that the request's action (reading vs. posting) matches the token's scope. The route guard's job is ACR/assurance only; scope validation is assumed to work correctly and is tested separately or as part of the API implementation.
+Test runner: `node:test`. Website: `storefront/package.json` `test` script (the glob currently covers `lib/store/*.test.ts lib/auth/*.test.ts app/api/...`; new guard/page test locations must be added to it). Action: see Seam 2 (glob and run-command requirement).
 
 ---
 
-## Test Coverage by Category
+## 1. Boundaries and TDD seams
 
-### A. Unit Tests (Fake Token Payloads — No Real Auth0 / Persona / ConnectID Required)
+Write pure functions first; each seam is test-first. Wiring (SDK, Auth0, Persona) is tested last and thinly.
 
-These tests exercise the route guard logic in isolation with synthetic token payloads. They run in the storefront's test harness with no external dependencies. **Automation: CI-ready now, write before or alongside implementation.**
+| Level | What | Dependencies |
+|---|---|---|
+| Unit (CI, now) | Action pure modules (`levels`, `trigger`, `config`, `persona`); website guard/claims helpers; page-selection logic | None external; fake token payloads, fake Persona responses |
+| Integration (CI, now) | Action `handler` (`onExecutePostLogin` / `onContinuePostLogin`) against fake `event`/`api` and a stubbed Persona fetch; pages + `session.ts` with a mocked `auth0` client | Hand-written fakes only |
+| Manual, real tenant + Persona sandbox | Section 5 checklist | Real Auth0 tenant, Persona sandbox |
+| E2E automated | Not planned (section 5) | |
 
-#### A.1: Missing Access Token (Unauthenticated)
+### Seam 1 — Action `levels.js` (pure; closure, precedence, mint)
 
-**Test:** User requests `/community` with no session cookie.
+The ordering model is two axes (assurance `estimated < verified`, threshold `16 < 18`), not a chain (Decision 1).
 
-**Expected behavior:**
-- Route guard detects no authenticated session
-- Redirects to `/auth/login?audience=https://api.kitsunekollective.demo/community-lounge&scope=openid profile read:community_lounge write:community_lounge&returnTo=/community` (the Community Lounge audience/scope is the step-up trigger; `acr_values` is not part of this URL, per Decision 2's 2026-09-22 correction — see `storefront/app/community/page.tsx`'s `buildStepUpLoginUrl()`)
-- Status: 302 or 307 (redirect, not 401)
+1. **Closure, exhaustive.** For each held level, assert exactly the satisfied set:
+   - `16plus_estimated` gives {16e}.
+   - `16plus_verified` gives {16v, 16e}.
+   - `18plus_estimated` gives {18e, 16e} and **not** `16plus_verified`.
+   - `18plus_verified` gives all four.
+2. **Incomparable pair.** `16plus_verified` does not satisfy `18plus_estimated`, and `18plus_estimated` does not satisfy `16plus_verified` (two explicit cases). No test or code path may call anything "highest held level"; the closure and precedence functions are separate exports.
+3. **`osa/claims` = union of closures, four booleans always present.** Cases: no records (all four present and false); each single level; `{16plus_verified, 18plus_estimated}` together gives all four true (the union, which neither alone produces); `{16plus_estimated, 18plus_estimated}` gives 16e and 18e only; order of `verifications[]` irrelevant; unknown level strings ignored; non-array/undefined input gives all-false.
+4. **Provenance precedence** `18plus_verified > 18plus_estimated > 16plus_verified > 16plus_estimated` selects the entry that supplies `osa/acr`, `osa/amr`, `osa/ivm`. Cases: every pairwise combination; array order permuted; `{16plus_verified, 18plus_estimated}` picks `18plus_estimated` provenance (incomparable levels resolved by precedence, not by closure). Nothing in the gate path reads precedence (asserted by Seam 4's "No consumer-side hierarchy or provenance" tests, which pass claims only).
+5. **ACR URN per level** matches the four URNs in Decision 1 exactly (`part4a:16plus:*`, `part9:18plus:*`). Absent when nothing is held (`osa/acr`, `osa/amr`, `osa/ivm` all absent).
+6. **ACR regression (written first, red against the current Action source).** User holds `18plus_verified`, requests the 16+ audience/gated scope (already satisfied). Minted ACR/AMR/ivm are those of the precedence entry (`18plus_verified` provenance), not of the requested threshold or a `THRESHOLDS`/`outcomes[0]` lookup. A second regression: user holds `16plus_estimated` and `18plus_estimated`, requests 16+; ACR is the `18plus_estimated` URN. The same fixture gives identical output via the "just verified" and "already satisfied" paths; assert both entry points call the one shared mint function.
+7. **`osa/verification`** equals the real stored records only; closure-implied levels get no entry; `[]` when none.
+8. **Method mapping (see section 4 for provisional flags).** `selfie` gives `osa/amr ['facliv']`, `osa/ivm` absent; `connectid` gives `osa/amr []`, `osa/ivm ['connectid']`; `method: null` gives `osa/amr []`, `osa/ivm` absent. `government_id` (`osa/amr []`, `osa/ivm ['phy']`) is a PROVISIONAL design-table value; its mint test uses a synthetic fixture marked PROVISIONAL and is blocked on observation (section 4). Method is never an input to `osa/claims` (same level via different methods yields identical claims; assert).
+9. **Criterion G (explicit gate item, section 8 item 12).** Government ID is offered but has no observed age-result location, so it carries no affirmative result. A completed, `passed` government-ID inquiry with no other qualifying verification: inconclusive, no level, no `setAppMetadata` write of a level or `government_id` record, no verified mint, gated scope withheld, neutral page (iii) (assert at `validateInquiry`, handler, and mint level, both thresholds). This is the regression that government ID cannot yield a level until observed. The `government_id` mint mapping (`*_verified`, `osa/amr []`, `osa/ivm ['phy']`) is exercised only by a PROVISIONAL synthetic fixture (section 4), blocked on observation.
 
-**Assertion:** Unauthenticated user cannot bypass the gate via direct URL access.
+### Seam 2 — Action module layout, trigger, config, Persona, handler
 
----
+**Layout and runner requirement (gate item, not optional).** Source is `auth0Tenant/actions/age-verification/src/{config,levels,trigger,persona,handler}.js` with tests in `auth0Tenant/actions/age-verification/test/*.test.js`. Requirements:
+- A test run command that executes `node --test auth0Tenant/actions/age-verification/test/*.test.js` (directly or via a `package.json` script), and that is included in the project CI/`test` entry point so the Action tests cannot be skipped. The glob must match the actual `test/` location; a run that reports zero tests is a failure, not a pass.
+- `levels.js` and `trigger.js` are pure (no `event`/`api` inside); `handler.js` is the only module that touches `event`/`api`.
+- **Single-file bundle check:** the build step must produce exactly one file for Deploy CLI from `src/`, and a test (or build-script assertion) must confirm the bundle exports `onExecutePostLogin` and `onContinuePostLogin`, contains no `require`/`import` of a repo-relative path left unresolved, and that the bundle passes the same pure-logic smoke tests (load the bundled file and run one closure case and one trigger case). Failure to bundle to a single file fails the gate.
 
-#### A.2: Valid Session, Missing `osa/acr` Claim on Token
+**`trigger.js`: mint-only vs gated classification, as a decision-table matrix.** Inputs: `event.transaction.requested_scopes`, `event.transaction.protocol`, `event.resource_server.identifier`, held closure. Each row is one test; expected is `redirect | mint-only`, plus grant/withhold of the gated scope.
 
-**Test:** User has a valid session and a Community Lounge API access token, but the token does not carry the `https://claims.kitsunekollective.demo/osa/acr` claim at all (e.g., a token issued before Slice 2a-ii's Post-Login Action added it, or manually created for testing without it).
+| # | Requested scopes | Protocol | Held closure vs required | Expected |
+|---|---|---|---|---|
+| 1 | status scope only (no gated) | interactive (`oidc-basic-profile`) | any | mint only, no redirect |
+| 2 | status scope only | `oauth2-refresh-token` | any | mint only |
+| 3 | gated | interactive | satisfies required | mint, grant gated scope, no redirect |
+| 4 | gated | `oauth2-refresh-token` | satisfies required | mint, grant gated scope |
+| 5 | gated | interactive | does not satisfy | **redirect** to required level's threshold template |
+| 6 | gated | `oauth2-refresh-token` | does not satisfy | withhold gated scope, mint (with `last_attempt` if recorded), **never redirect** |
+| 7 | none of the audience's scopes (plain login, audience-less) | interactive | any | mint only, no redirect, no Persona call |
+| 8 | gated, `/continue` returns, earned level lower than required | n/a | partial | mint what was earned, withhold gated scope, no re-redirect |
+| 9 | gated, `/continue` non-success | n/a | any | write `last_attempts` per Seam 3 item 3, withhold gated scope |
 
-**Expected behavior:**
-- Route guard inspects the access token, finds the namespace custom claim is absent
-- Treats this as "unverified" (user authenticated, but not 16+ assurance granted)
-- Redirects to step-up verification flow (Auth0 login requesting the Community Lounge `audience`/`scope`, not an `acr_values` hint), not to a bare 401
-- Alternatively, if the implementation distinguishes between "token exists but claim is missing" vs. "no token", either behavior (redirect to verification, or 401) is acceptable as long as it is documented and consistent
+Additional trigger cases:
+- Audience is read from `event.resource_server.identifier` (Community maps to `16plus` and its scopes; Vault to `18plus`). Unknown/missing identifier, or `requested_scopes` mixing the other audience's scopes: fails closed (no redirect, gated scope withheld), deterministic, never resolving to the lower threshold by accident.
+- Satisfaction is by closure: holder of `18plus_estimated` requesting the Community gated scope is not redirected (row 3); holder of `16plus_verified` requesting the Vault gated scope **is** redirected (row 5, incomparable/insufficient); holder of `18plus_estimated` requesting Vault is not redirected (decided `VAULT_MIN_LEVEL = 18plus_estimated`; `18plus_verified` holders also satisfy it by closure).
+- The required level is derived from audience plus config (and `VAULT_MIN_LEVEL` for Vault where the Action needs it), tested with `VAULT_MIN_LEVEL = 18plus_estimated` (the decided value) as the configured case, plus one parametrised config-flexibility test showing the parameter can be set to `18plus_verified` (then an `18plus_estimated` holder is redirected); that test is not a required-behaviour gate item. The Community requirement is `16plus_estimated` regardless.
+- Trigger never reads `acr_values`: a request carrying `acr_values` (any value) with no gated scope yields mint only; with a gated scope the outcome is identical to the same request without `acr_values`.
+- No dependence on `event.refresh_token` (fake `event` without it passes every row).
+- `requested_scopes` is read (request), not `target_scopes` (live): a fixture where they differ asserts the request drives the trigger.
 
-**Assertion:** A token with no OSA claim is not sufficient for access, even if the user is authenticated.
+**`config.js`.** `THRESHOLDS` entries carry audience, `gatedScopes[]`, `statusScope`, `personaTemplateIdSecretName` (`PERSONA_TEMPLATE_ID_16PLUS` / `_18PLUS`). Config-only extension test: inject a third synthetic threshold entry and run derivation, redirect-URL building, validation and mint against it with no code change.
 
----
+**`persona.js`.**
+- **`buildRedirectUrl` (Action unit test, criterion A; written first).** The redirect step passes `reference-id` equal to the Auth0 `user_id` (Decision 2, step 5): assert the built URL carries `reference-id=<user_id>` for both thresholds, and that a missing or empty `user_id` throws or fails closed (no URL built without a reference-id). Template ID comes from the threshold's secret name via `event.secrets` (16+ and 18+ each pick their own); no other user data in the URL; missing secret fails closed (no malformed URL). Handler-level: the `api.redirect.sendUserTo` argument contains that `reference-id`. URL shape per `docs/slice2a-persona-flow-confirmation.md`.
+- **`validateInquiry(inquiry, {userId, threshold})` test matrix** (criteria A, D; rules in the design note, [Decision 3, Level computation](slice2a-design-note.md#3-persona-configuration-per-age-threshold-config-only-extension)). Every case returns "not verified" unless stated, with a granted-path twin so both polarities exist. Fixtures are synthetic and built from the OBSERVED structure (field paths only: `data.attributes.status`, `data.attributes['reference-id']`, `data.relationships['inquiry-template'].data.id`, `data.relationships.verifications.data[]` joined to `included[]` by id, `included[].attributes.status`, `included[].attributes.checks[]`, `data.attributes.fields.<name>.value`); no real values, ids or PII.
+  - *Inquiry status:* only `completed` can pass; `pending`, `failed`, `expired`, `created`, `needs_review`, `declined`, missing/unknown do not (each with an otherwise-passing verification).
+  - *Reference id:* equals `user_id` passes; different (including another user's valid completed inquiry) rejected; absent rejected.
+  - *Template:* equals the configured template for the attempted threshold passes; a different template rejected; cross-threshold replay both directions (a completed 16+ inquiry presented for 18+ and the reverse) yields no level.
+  - *Per-verification evaluation matrix.* Each verification in `verifications.data[]` is evaluated on its own; a level is yielded only when at least one carries an affirmative yes/no age answer in its documented, observed place. If several qualify, the `*_verified` one wins and its method is recorded. A verification without an affirmative result contributes nothing and does not veto another's. No qualifying verification = inconclusive (neutral page (iii)), never a guessed level.
 
-#### A.3: Valid Session, `osa/acr` Claim Present but Wrong Value
+    | Fixture (verification set and state) | Expected |
+    |---|---|
+    | only `{selfie}`, selfie `passed`, `selfie_age_threshold_comparison` `passed` | pass: `selfie`, `<threshold>_estimated` (16+ observed; 18+ assumed from the clone, provisional) |
+    | only `{selfie}`, selfie `passed`, age check `failed` | NOT a pass, even with inquiry `completed` (NOT_REQUIRED-failure case) |
+    | only `{selfie}`, selfie `passed`, age check missing from `checks[]` | NOT a pass |
+    | only `{selfie}`, selfie `failed` (age check `passed`) | NOT a pass |
+    | only `{selfie}`, selfie `passed`, age check `passed`, another `not_required` check (e.g. `selfie_glasses_detection`) `failed` | still a pass (only the named age check is read; "all checks passed" must not be relied on) |
+    | only `{digital-id-connect-id}`, `passed`, `fields.connect_id_over_16.value === true` (16+ template) | pass: `connectid`, `16plus_verified` |
+    | same, `connect_id_over_16.value === false` | NOT a pass (candidate `not_of_age`, provisional, see below) |
+    | same, field `null`, missing, or non-boolean truthy (`"true"`, `1`) | NOT a pass |
+    | same, field `true` but ConnectID verification not `passed` | NOT a pass |
+    | only `{digital-id-connect-id}`, `passed`, `fields.connect_id_over_18.value === true` (18+ template) | pass: `connectid`, `18plus_verified`. PROVISIONAL: field unobserved |
+    | 18+ template, ConnectID `passed`, only `connect_id_over_16` true | NOT a pass (each threshold reads its own field) |
+    | selfie and ConnectID both qualifying (16+) | pass: `16plus_verified`, method `connectid` (verified wins over estimated); the selfie result does not appear in the record |
+    | selfie qualifying, ConnectID `passed` but field false/missing | pass: `<threshold>_estimated`, method `selfie` (non-qualifying verification does not veto) |
+    | only `{government-id}`, verification `passed`, inquiry `completed`, no yes/no age answer in any observed place | inconclusive: no level, no `setAppMetadata` level write, no verified mint, gated scope withheld, neutral page (iii). Regression: government ID cannot yield a level yet (both thresholds) |
+    | `{government-id, selfie}`, government ID `passed`, only the selfie age check qualifies | pass: `<threshold>_estimated`, method `selfie` (government ID contributes nothing). Documented explicitly; design question for `solution-architect`: is awarding `estimated` from the selfie while a passed government-ID document was also presented the intended outcome, given the user may expect the document to count? Flagged, not assumed wrong |
+    | `{government-id, selfie}`, selfie age check not qualifying | inconclusive (government ID contributes nothing) |
+    | `{government-id}` verification `passed` AND `id_age_comparison` check `passed`, inquiry `completed` (CURRENT RULE regression) | still NO level: inconclusive, neutral page (iii), no write. Government ID yields nothing for now even with both statuses passed; this test must stay green until the future rule is enabled |
+| **PROVISIONAL (BLOCKED, not a passing criterion)** `{government-id}` verification `passed` AND `id_age_comparison` `passed` | future rule: `<threshold>_verified`, method `government_id`, `osa/amr []`, `osa/ivm ['phy']`. Enabled only after the Persona dashboard age threshold is configured AND an under-age run is observed failing the check (OQ8). Written as a skipped/pending test labelled PROVISIONAL; never counts toward test-completeness |
+| observed 3-verification government-ID inquiry: government-id entries (failed, failed, passed); the failed ones also have `id_age_comparison` `passed` | failed entries never qualify (an `id_age_comparison` `passed` on a failed verification is ignored) and never block the passed entry; under the current rule the whole set is still inconclusive; under the PROVISIONAL future rule the passed entry qualifies alone |
+| government-id entries all `failed` (each with `id_age_comparison` `passed`) | inconclusive, no level |
+    | unknown verification type alone, empty set, duplicates of a non-qualifying type | inconclusive (unknown types contribute nothing) |
+    | unknown verification type alongside a qualifying selfie or ConnectID | pass per the qualifying verification (unknown contributes nothing, does not veto) |
 
-**Test:** Token carries `https://claims.kitsunekollective.demo/osa/acr`, but its value is:
-- An empty string
-- `null` or `undefined`
-- A different URN (e.g., a typo: `urn:kitsunekollective:au:osa:2021:part4a:16plus:estimate` — missing the final "d")
-- A completely different value (e.g., `something-else`)
+  - *URL parameters never evidence:* forged `status`, `reference-id`, `template`, and `fields[connect-id-over-16][value]` query params have no effect; only `inquiry-id` is read.
+  - Persona API error, timeout, non-2xx, malformed/empty body, `included[]` missing a referenced verification id: fail closed, no write.
+  - Threshold not re-derivable at `/continue`: deny.
+- **Level computation** is from the inquiry response only (API fields, never URL params). The method follows the qualifying verification (`selfie` gives `*_estimated`; `connectid` gives `*_verified`; `*_verified` wins when both qualify); government ID produces no level until its age result is observed. The 18+ rows and the government-ID mapping are PROVISIONAL (section 4).
+- **NO-AGE-READ (design principle: no component reads, derives, computes, stores or logs actual age, DOB or age band, even transiently; the only age input is Persona's yes/no).** Build a synthetic government-ID fixture whose `birthdate` field and `fields.selfie_age_estimated` (and any estimated-age/band attribute on the selfie verification) carry distinctive sentinel values, wrapped so every property access is observable (getter or `Proxy` `get` trap recording accessed paths). Run `validateInquiry` and the full `onContinuePostLogin` for pass, fail and government-ID variants and assert: (a) the recorded access paths never include the birthdate, `selfie_age_estimated` or any estimated-age/band path (only the named yes/no signals are read: `selfie_age_threshold_comparison` status, `connect_id_over_16`/`_18` value, `id_age_comparison` status once enabled); (b) the sentinels never appear in the stored record, `last_attempts`, any `console` output or any token claim (serialise all). Applies to both polarities (granted and denied runs).
+- **Key-name style tests.** Top-level attributes and relationships are kebab-case (`reference-id`, `inquiry-template`); inquiry fields and check names are snake_case (`connect_id_over_16`, `selfie_age_threshold_comparison`). Assert the accessors read exactly those keys: a fixture using snake_case `reference_id` / `inquiry_template` (wrong style) is rejected (no pass), and one using kebab-case `connect-id-over-16` or `selfie-age-threshold-comparison` for a field/check is not recognised (no pass).
+- **Allowlist extraction and no raw-response persistence/logging (criterion D).** Build a synthetic full-shape fixture carrying every sensitive category from the design note's data-minimisation paragraph (photo/video/document URLs, face coordinates, similarity scores, estimated age or band, device-behaviour signals, and populated birthdate/email/name/address fields, each with a unique sentinel string). Run `validateInquiry` and the full `onContinuePostLogin` for pass and fail variants and assert: (a) the validation result exposes only the allowlist (level, method, `template_id`, `inquiry_id`, `verification_types`, outcome); (b) the serialised `setAppMetadata` argument contains no sentinel and no key outside the stored record shape; (c) a `console` spy (all methods) captured nothing beyond inquiry id and outcome and no sentinel; (d) no `api.accessToken.setCustomClaim` / `api.idToken` value contains a sentinel (serialise all claims). Adding a new unexpected key to the fixture never reaches the record (allowlist, not denylist).
 
-**Expected behavior:**
-- Route guard inspects the claim value
-- Finds it does not exactly match `urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated`
-- Redirects to step-up verification (does not grant access, does not 500-error)
+**`handler.js` integration (fake `event`/`api`).**
+- Rows 1-9 above exercised end to end through `onExecutePostLogin` / `onContinuePostLogin`, asserting `api.redirect.sendUserTo` calls (zero or one), Persona fetch calls (zero unless `/continue`), and `api.transaction.removeTargetScope` for withheld scopes (also `api.accessToken.removeScope` as the fallback; `addScope` is never called, asserted as a spy never invoked).
+- Mint-only branch is evaluated ahead of the gated branch: a fixture satisfying both never redirects.
+- Claims set via `api.accessToken.setCustomClaim` only; `api.idToken.setCustomClaim` never called for `osa/*`; literal `acr`/`amr` never set (only namespaced keys).
+- Nothing but the handler writes `app_metadata.osa`; static check in section 7.
 
-**Assertion:** Only the exact expected URN value is accepted; typos and wrong values are defensive-caught.
+### Seam 3 — Action `last_attempts`, `app_metadata` write, and `osa/last_attempt` claim (pure + handler)
 
----
-
-#### A.4: Valid Session, `osa/acr` Claim Correct, Missing or Wrong Scope
-
-**Test:** Token carries the correct `https://claims.kitsunekollective.demo/osa/acr=urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated`, but:
-- The token has no `read:community_lounge` or `write:community_lounge` scope
-- OR the token has `scope` claim but it is `null`, empty, or lists a different scope
-
-**Expected behavior:**
-- Route guard can check for scope presence as a secondary gate if desired, or defer scope validation to API middleware
-- If route guard checks: redirect to step-up or return 403 Forbidden (guard-dependent; must be documented)
-- If route guard does not check (only checks ACR): allow access to the page; scope validation occurs at API call time
-
-**Note:** This test clarifies the boundary between route-guard responsibility (ACR) and API-layer responsibility (scopes). Both interpretations are valid; the implementation should document which is chosen and this test should reflect it.
-
-**Assertion:** Missing or mismatched scope does not crash the guard; the guard's behavior is predictable and matches its documented scope-handling rule.
-
----
-
-#### A.5: Valid Session, Both `osa/acr` Claim and Scope Correct
-
-**Test:** Token carries:
-- `https://claims.kitsunekollective.demo/osa/acr=urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated`
-- At least one of `read:community_lounge` or `write:community_lounge` in the scope
-- Valid JWT signature, non-expired, correct audience
-
-**Expected behavior:**
-- Route guard validates the claim and scope
-- Allows the request to proceed to `/community` page render
-- Status: 200 (or 2xx success), page is rendered
-- No redirect
-
-**Assertion:** Verified user with correct scope reaches the gated page.
-
----
-
-#### A.6: Malformed Token Payload (Invalid JSON / Corrupt Claims)
-
-**Test:** Route guard receives a token with:
-- Invalid JSON in the payload (cannot be parsed)
-- Missing the expected claim object altogether (or at least, the section where OSA claims should live)
-- Signature validation fails (expired, wrong signing key, tampered)
-
-**Expected behavior:**
-- Guard detects the token is invalid (via JWT library validation)
-- Does not crash or expose internals
-- Redirects to login/step-up or returns 401 Unauthorized (implementation-dependent; must be documented)
-- Error handling is graceful
-
-**Assertion:** Corrupt tokens do not cause server errors or information leakage.
-
----
-
-### B. Integration Tests (Real Auth0 Tenant + Persona Verification Flow — Manual Testing, Blocked Until Environment Ready)
-
-These tests require:
-- Real Auth0 tenant configured per `docs/slice2a-auth0-dashboard-setup.md`
-- Persona integration with the correct template ID and back-channel API access
-- User account(s) available for testing
-- **Automation: Blocked. No browser-automation testing (Playwright) per explicit user instruction. Human will manually verify these scenarios after the Auth0 tenant and Persona are set up.**
-
-#### B.1: Unauthenticated User Completes Persona Verification
-
-**Test:** Unauthenticated user clicks a link/button to access `/community`.
-- Browser redirects to Auth0 login requesting the Community Lounge `audience`/`scope` (`audience=https://api.kitsunekollective.demo/community-lounge&scope=...read:community_lounge write:community_lounge`) — this is the step-up trigger, not `acr_values`
-- User creates an account or signs in via Auth0 Universal Login
-- Auth0 Post-Login Action intercepts and detects no `16plus_estimated` claim in `app_metadata`
-- Action redirects to Persona's facial-liveness inquiry (hosted UI)
-- User completes the facial liveness check
-- Persona returns to Auth0's continuation endpoint with `inquiry-id` parameter
-- Auth0 back-channel validates the inquiry status via Persona API
-- On success: writes `app_metadata.16plus_estimated = true`, `app_metadata.16plus_estimated_inquiry_id = inq_...`, `app_metadata.16plus_estimated_date = <timestamp>`, `app_metadata.16plus_estimated_method = 'persona_facial'`
-- Auth0 issues tokens with the correct namespaced OSA claims
-- Browser is redirected back to `/community` (per `returnTo` convention) with the new session cookie
-- `/community` page renders (user is now verified)
-
-**Assertion:** Full end-to-end step-up verification flow works; new user can access Lounge after facial check.
+1. **Write decision `buildMetadataUpdate(existing, newRecord)`:** append-only; level already present gives no duplicate and no write; adding `18plus_verified` to a user holding `16plus_*` appends and keeps the old record; array never mutated or reordered; record fields exactly `{level, provider, method, template_id, inquiry_id, verification_types, verified_at}`; no `reference_id`.
+2. **Whole-object write:** the handler builds the next `osa` object from a local variable and calls `setAppMetadata` once with the whole `osa` object (assert call shape; nested-merge behaviour itself is tenant-only, section 4). Reads within the same invocation use the local variable, not `event.user` (fixture where `event.user` is stale after a write).
+3. **`last_attempts` write rules.** Keyed per threshold, one entry each, overwritten on each attempt; shape exactly `{outcome, inquiry_id, template_id, attempted_at}`.
+   - `not_of_age` only when the inquiry is `completed`, the relevant verification `passed`, AND Persona's yes/no age answer is affirmatively negative (`connect_id_over_16`/`connect_id_over_18 === false`, or the selfie age check present with a non-passed status); no age is computed or held. **PROVISIONAL:** these rules are unobserved (no failing run seen); the `not_of_age` vs `inconclusive` tests are written against the design note's rules, labelled provisional, and are not evidence of Persona's real failing behaviour (section 4).
+   - Boundary cases for `inconclusive` (never `not_of_age`): inquiry `completed` but the verification did not pass; age field `null`/missing; selfie age check missing; no verification with an affirmative yes/no age answer (including government ID alone); Persona API error.
+   - Every other non-success (failed, declined, expired, pending, abandoned, needs_review, API error, unknown) writes `inconclusive` or nothing, never `not_of_age`.
+   - A later success appends the verification and **clears** `last_attempts[t]` for every threshold satisfied by the new level's closure: an `18plus_*` success clears both `18plus` and `16plus` entries; a `16plus_*` success clears only `16plus` and leaves a recorded `18plus` entry intact.
+   - The mint ignores any `last_attempts` entry whose threshold is already satisfied by the held closure (stale entry present alongside a held level yields no `osa/last_attempt`).
+4. **No PII / age / raw response.** Serialise the full `setAppMetadata` argument for a run with a PII-laden fake Persona response (name, birthdate, address, estimated age/band, selfie/document URLs, raw body) and assert none of those values or keys appear anywhere in it, including in `last_attempts`. Spy on `console`: nothing logged beyond inquiry ID and outcome.
+5. **`osa/last_attempt` claim.** Equals `{threshold, outcome}` only (no `attempted_at`, `inquiry_id`, template, age). Emitted only for the audience's threshold, and only when the held closure does not satisfy the level that audience requires. Absent when: the level is satisfied; the recorded attempt is for the other threshold; no attempt recorded. Under `VAULT_MIN_LEVEL = 18plus_estimated`, an `18plus_estimated` or `18plus_verified` holder gets no `osa/last_attempt` even if a stale 18+ entry exists.
 
 ---
 
-#### B.2: Unauthenticated User Fails Persona Verification
+## 2. Website guard (`storefront`)
 
-**Test:** Unauthenticated user attempts `/community`, enters Persona verification, and the facial liveness check fails.
-- Post-Login Action back-channel API call returns `status != 'completed'` or `verification status` indicates failure
-- Action does **not** write the claim to `app_metadata`
-- User is redirected to `/statutory-restriction` interstitial page (per Decision 5)
-- Page displays a plain-language explanation of the Online Safety Act requirement
-- User is offered options: "Return to Tier 0 Store" (navigates to `/`) or "Retry Verification" (returns to Persona)
+### Seam 4 — Guard resolver (pure)
 
-**Assertion:** Failed verification blocks access, user is informed, and retry is offered. Compliance gate is enforced.
+Inputs: decoded token payload (or token acquisition failure), required audience, required gated scope(s), required level name. Tests:
 
----
+- **Missing OR false = unverified, identical result:** missing `osa/claims`, missing required entry, `false`, `null`, non-boolean truthy (`"true"`, `1`), non-object `osa/claims`, null/undefined payload, malformed/opaque/non-JWT token, thrown `getAccessToken`: all unverified, no error surfaced.
+- **Three factors checked, each failing alone yields unverified:** `aud` equals the required audience; `scope` contains the required gated scope; `osa/claims[level]` is `true`. Scope alone never proves verification (token with gated scope but claim false is unverified; claim true but gated scope withheld is unverified).
+- **Cross-audience:** a Vault-audience token with `18plus_*` true does not satisfy Community; a Community token does not satisfy Vault; same payload under the wrong `aud` is unverified.
+- **No consumer-side hierarchy or provenance:** guard reads only `osa/claims[level]`. Required entry false while a higher one is true: unverified. Payloads whose `osa/acr`/`osa/amr`/`osa/ivm` indicate a higher level but whose `osa/claims[level]` is false: unverified. Literal `acr`/`amr` and `osa/last_attempt` never satisfy the guard (regression kept). Method claims (`amr`, `ivm`) never alter the result: identical payloads differing only in method give identical results.
+- **Community level:** requires `osa/claims['16plus_estimated'] === true`; the four closure fixtures (payloads minted by the Seam 1 function) all verify Community, including an `18plus_estimated`-only payload.
+- **Vault level via `VAULT_MIN_LEVEL` (config parameter), decided value `18plus_estimated`:** `18plus_estimated` true verifies; an `18plus_verified` payload (all four) verifies by closure; a `16plus_verified`-only payload does not; a `16plus_estimated`-only payload does not.
+  - Config-flexibility only (one parametrised test, not a required-behaviour item): with the parameter set to `18plus_verified`, an `18plus_estimated` holder does not verify and an `18plus_verified` holder does.
+  - **Config validation (design note Decision 1, Consumer check):** if `VAULT_MIN_LEVEL` is missing or not one of the four level names, the guard denies `/vault` for everyone (including `18plus_verified` holders), starts no Persona redirect, and logs a config error containing no user data. Tests:
+    - missing value: deny; no redirect to Persona; config error logged; log line contains no user data (no user id, email, claims, token or inquiry values).
+    - unrecognised value (e.g. empty string, wrong case, `21plus_verified`): same four assertions.
+    - each valid value (`16plus_estimated`, `16plus_verified`, `18plus_estimated`, `18plus_verified`): config accepted, no config error logged, and the guard evaluates the holder normally (a sufficient holder verifies; an insufficient holder follows the normal redirect path).
+- **Lazy acquisition for both audiences:** the guard calls `getAccessToken({ audience, scope })` with the audience's gated scopes **plus** its status scope, for Community and for Vault (assert the arguments for each; mocked client). A token is obtainable even when the gated scope is withheld (status scope present, gated absent, claims false) and the result is unverified, not an error.
 
-#### B.3: Authenticated User with Existing 16+ Claim (No Re-Verification Required)
+### Seam 5 — Page selection (pure) and page states
 
-**Test:** User previously completed Persona verification and holds `app_metadata.16plus_estimated = true`. User closes browser, returns the next day, and logs back in.
-- Auth0 Post-Login Action checks `event.user.app_metadata.16plus_estimated`
-- Finds it is `true`
-- Does **not** redirect to Persona again
-- Proceeds directly to step 9 (token issuance)
-- User reaches `/community` without re-verification
+Selection from the guard result plus `osa/last_attempt` (a routing hint only). Table, one test each, both thresholds:
 
-**Assertion:** Existing claim is honored; user is not re-verified on every login.
+| Guard result | `osa/last_attempt` (for the requested threshold) | `VAULT_MIN_LEVEL` / held | Page |
+|---|---|---|---|
+| level held | any | any | verified content (no interstitial) |
+| not held | absent | any | (i) informational |
+| not held | `not_of_age` | any | (ii) not-confirmed |
+| not held | `inconclusive` | any | (iii) neutral failure message with (i)'s interstitial |
+| not held | other threshold's attempt only | any | (i) |
+| Vault, user holds `18plus_estimated` | n/a | `VAULT_MIN_LEVEL = 18plus_estimated` | verified |
+| token unobtainable / claims missing | absent | any | (i) |
 
----
+`not_of_age` only ever selects (ii); `inconclusive` and every other value never selects (ii). Until Open Question 6's dependency is met, page (ii) is not built and (iii) is used for all non-success outcomes; the (ii) rows are blocked (section 4).
 
-#### B.4: `returnTo` Convention Works End-to-End
+**Content criteria (static assertions on rendered markup; harness per existing convention, `storefront-engineer` to confirm):**
 
-**Test:** User is not logged in. From the catalog page, they click a link to `/community`. The link is constructed as `/auth/login?audience=https://api.kitsunekollective.demo/community-lounge&scope=...read:community_lounge write:community_lounge&returnTo=/community` (no `acr_values`).
-- Auth0 login completes, Post-Login Action runs verification
-- After verification, Auth0 SDK redirects to the `returnTo` URL
-- Browser navigates to `/community`, not a fixed `/` or `/dashboard` landing page
-
-**Assertion:** `returnTo` parameter is respected; user returns to their intended page, not a default landing page, preserving UX continuity per Principle 6.
-
----
-
-#### B.5: Claims Are on Access Token, Not ID Token
-
-**Test:** After successful verification, inspect the tokens in the session:
-- ID token (`id_token` JWT, if decoded): does **not** carry `https://claims.kitsunekollective.demo/osa/acr`, `osa/amr`, `osa/claims`, or `osa/verification`
-- Access token for Community Lounge API (`access_token` JWT, audience = `https://api.kitsunekollective.demo/community-lounge`): **does** carry all four namespaced claims with correct values
-
-**Assertion:** OSA claims are placed on the access token only per Decision 6, not duplicated onto the ID token.
-
----
-
-#### B.6: AMR Value Is Correct (RFC 8176 Compliant)
-
-**Test:** After successful Persona (facial liveness) verification, decode the access token and inspect:
-- `https://claims.kitsunekollective.demo/osa/amr` claim value
-
-**Expected value:** `["facliv"]` (an array containing the single string `"facliv"`)
-
-**Assertion:** AMR value is the RFC 8176 standard identifier for facial liveness detection, per Decision 1.
+- **Page (i) (criterion B):** names the legal reason (OSA Part 4A for `/community`; Part 9 Class 2 and 18+ for `/vault`); names Persona as a third-party collector of biometric/document data; states what is collected per method; states Persona destroys it and the site keeps only the verified flag, the **method used**, inquiry ID and date; discloses that the method is retained as a record of the user's choice and not used to decide access; offers a decline path keeping Tier 0 browsing. The three methods are equal choices (same element type, no default/pre-selected, no pre-ticked box; selfie always present, review check that it is never removed while another method is offered). Page (i) lists all three methods (selfie, ConnectID, government ID) as equal choices, matching exactly the methods the live template offers; consent wording is specific per method (what is collected, by whom); the government-ID option is accompanied by a notice, in the same element/group and adjacent to the option (assert presence and DOM proximity, not just somewhere on the page), stating that government ID is not yet accepted in this demo, the check may not complete, and the user can use selfie or ConnectID instead; the notice makes no promise the method will succeed; selfie and ConnectID remain offered at equal weight with no pre-ticked default and per-method consent; click required, no auto-redirect (criteria B, F, G); the copy does not promise that every offered method will be accepted (criterion G; a test asserts no "all methods accepted" style promise and that each of the three methods has its own collection statement). "Agree and proceed" and "go back" have equal weight (same element type and styling class, neither default-highlighted/auto-focused). Consent wording is tier-specific (Community names 16+/Part 4A; Vault names 18+/Class 2).
+- **No auto-redirect (all of i, ii, iii):** rendering performs no navigation, no `redirect()`, no meta refresh, no script navigation; the only route to Auth0/Persona is a user-activated anchor/form. Click target is `/auth/login?returnTo=<route>&audience=<audience>&scope=openid profile offline_access <gated scopes>`; `prompt` and `acr_values` absent.
+- **Page (ii) `/age-check-not-confirmed`:** wording exactly "Our last check could not confirm you meet the age requirement for this section." (or the design note's current wording); does not state or imply the user's age; does not contain "too young", "underage", "under age", or any age number/band; non-punitive; offers "check again" and "cancel / back to storefront"; "check again" links to page (i), not directly to `/auth/login` or Persona (full disclosures and a fresh click precede any redirect). The outcome never appears in URLs, query strings or logs (assert the rendered links and any log spy contain no outcome value). Rendered only for an authenticated session.
+- **Page (iii):** neutral "we couldn't complete the check, you can try again" with (i)'s interstitial; never the (ii) wording.
+- The page set is (i)-(iii); there is no page (iv) and no stronger-method page is tested.
+- **Gating scope (criterion C):** plain `/auth/login` links on home/catalog/cart/checkout carry no `audience`, `scope`, or step-up parameters; storefront `authorizationParameters` is audience-less `openid profile email offline_access` with no gated or status scope; plain login is never gated; `/vault` placeholder renders no claim-dependent content; base purchase requires authentication only.
+- **Unauthenticated:** no gated content; behaviour per design for no session; assert any login redirect URL exactly (audience, scope, `returnTo`; no `acr_values`, no `prompt`).
 
 ---
 
-#### B.7: Token Carries Multiple Namespaced Claims (Full Claim Shape)
+## 3. Failure paths (Action; blocking for Done)
 
-**Test:** Decode the access token and verify all four namespaced OSA claims are present:
-1. `https://claims.kitsunekollective.demo/osa/acr` → `urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated`
-2. `https://claims.kitsunekollective.demo/osa/amr` → `["facliv"]`
-3. `https://claims.kitsunekollective.demo/osa/claims` → `{ "16plus_estimated": true, "16plus_verified": false, "18plus_verified": false }`
-4. `https://claims.kitsunekollective.demo/osa/verification` → `{ "16plus_estimated": { "trust_framework": "au_osa_2021_part4a", "time": "<ISO-8601-timestamp>", "method": "persona_facial", "provider": "persona" }, "16plus_verified": null, "18plus_verified": null }` (or similar structure; the exact object shape is implementation-dependent but must match the pattern from Decision 1)
+Each case asserts: no `setAppMetadata` change to `verifications[]`; mint yields the required `osa/claims` entry false; gated scope withheld; guard test with the resulting token shape is unverified; user can start again (no lockout); and `last_attempts` is written/not written per Seam 3 item 3.
 
-**Assertion:** All four claims are present, correctly named, and carry the expected values per Decision 1.
-
----
-
-### C. Gating / Compliance Assertions (Verify Against Statutory Requirements)
-
-These are not tests but gates — confirmation that the test coverage above is sufficient to sign off the slice.
-
-#### C.1: Statutory Compliance — s 63D (16+ Minimum Age Requirement)
-
-**Gate:** The test coverage above (A.1–A.6, B.1–B.2 especially) verifies that:
-- Unauthenticated users cannot access `/community` without step-up verification
-- Only users with the `16plus_estimated` claim in their token reach the page
-- Unverified users (authenticated but no claim) are sent back to Persona
-
-This satisfies the "reasonable steps" requirement of s 63D. **Signed off by:** `osa-compliance-specialist` (see `docs/slice2a-design-note.md` Compliance Sign-Off § s 63D).
-
-#### C.2: Statutory Compliance — s 63DB (Non-Government-Alternative Requirement)
-
-**Gate:** Slice 2a-ii implements Persona (non-government, facial liveness) only; ConnectID is deferred per Decision 4. The test coverage verifies Persona's path works end-to-end (B.1–B.3). Because Slice 2a offers no government-ID option, s 63DB's conditional requirement ("if using government ID, provide alternatives") is not triggered. Persona-only is compliant. **Signed off by:** `osa-compliance-specialist` (see `docs/slice2a-design-note.md` Compliance Sign-Off § s 63DB).
-
-#### C.3: Statutory Compliance — s 63F (Biometric Data Destruction)
-
-**Gate:** The test coverage assumes Persona's back-channel API (tested in B.1–B.2, via `auth0-specialist`'s Action implementation) validates the inquiry status. Persona's own API documentation states raw biometric data is destroyed post-verification; Auth0 stores only the reference `inquiry_id`. No raw facial scan data is ever stored by either system. This satisfies s 63F's mandatory destruction requirement. **Verified by:** `persona-specialist` confirming Persona's destruction behavior and `auth0-specialist` confirming Auth0 retention is reference-only; signed off by `osa-compliance-specialist` (see `docs/slice2a-design-note.md` Compliance Sign-Off § s 63F).
+- Inquiry `failed`, `declined`, `expired`, `pending`, `created`, `needs_review`, abandoned return.
+- `/continue` with no `inquiry-id`, or an `inquiry-id` that 404s.
+- Persona API 5xx/timeout/network error.
+- Valid completed inquiry for another user, or for the other threshold's template.
+- Completed inquiry that does not establish the required level (earned level lower than required: mint what was earned, withhold gated scope, no re-redirect; decision table row 8).
+- Completed inquiry with no affirmative yes/no age answer readable (including government ID alone): not success, no `not_of_age` written.
+- Every NOT_REQUIRED-failure, ConnectID-field (false/null), government-ID-only and inconclusive row of the `validateInquiry` matrix (Seam 2): no verification write, gated scope withheld.
 
 ---
 
-## Test Execution and Staging
+## 4. Blocked-on register (not passing criteria)
 
-### Unit Tests (Category A) — CI Ready
+Do not write assertions that encode a guess. Each row ties to a design-note Open Question and a gate item (section 8). Tests written against the current proposal are labelled provisional and change with the decision; none counts as evidence for the blocked fact.
 
-**When:** Write before or alongside `storefront-engineer`'s route-guard implementation.
-
-**How:** Jest / Vitest (or equivalent existing test runner in the storefront codebase per Slice 1b conventions). Fake token payloads are created in the test itself or a test fixture; no external services needed.
-
-**Responsibility:** `storefront-engineer` writes the code; `testing-strategist` confirms coverage against A.1–A.6 before implementation is marked complete.
-
-**Pass criteria:**
-- A.1: Unauthenticated redirect works
-- A.2: Missing claim → unverified (no 500-error)
-- A.3: Wrong claim value → unverified (no 500-error)
-- A.4: Scope mismatch handling is documented and consistent
-- A.5: Valid token allows access
-- A.6: Corrupt token is rejected gracefully
-
----
-
-### Integration Tests (Category B) — Deferred, Manual
-
-**When:** After `auth0-specialist` has configured the Post-Login Action and Persona integration per `docs/slice2a-auth0-dashboard-setup.md`, and the human has provided access to a real Auth0 tenant + Persona account.
-
-**How:** **No Playwright / browser automation per explicit user instruction.** Instead:
-- Manual browser testing by the human or a team member
-- Curl / API client calls to inspect tokens and verify claims if needed
-- Auth0 Dashboard inspection (e.g., viewing `app_metadata` after a test verification)
-- Real user walkthrough of the full flow
-
-**Responsibility:** Human (or delegated team member) performs B.1–B.7; `storefront-engineer` and `auth0-specialist` are available to debug failures. `testing-strategist` reviews the results.
-
-**Pass criteria:**
-- B.1: Full end-to-end verification works; user reaches `/community` after Persona check
-- B.2: Failed verification shows `/statutory-restriction` page; user is not granted access
-- B.3: User with existing claim is not re-verified
-- B.4: `returnTo` redirects work correctly
-- B.5: Claims are on access token, not ID token
-- B.6: AMR is `["facliv"]`
-- B.7: All four namespaced claims are present and correctly valued
+| Test | Blocked on (design note) | Gate item |
+|---|---|---|
+| 16+ selfie (`*_estimated`) and 16+ ConnectID (`*_verified`) classification: observed (read-only inspection via `scripts/persona-inspect/`); these `validateInquiry` rows are tested as observed-structure fixtures, not blocked | OQ4 (partially settled) | n/a |
+| **18+ paths PROVISIONAL:** 18+ selfie age-check configuration and `fields.connect_id_over_18` are unobserved until an 18+ selfie inquiry and an 18+ ConnectID inquiry are inspected. 18+ rows of the `validateInquiry` matrix, `18plus_*` redirect-and-return fixtures and the 18+ manual steps are labelled provisional and change with the observation | OQ4; post-build verification tasks | 8 |
+| Method claim mapping `selfie` => `amr ['facliv']`, `connectid` => `amr [] + ivm ['connectid']` is tested as the design is written (`facliv` is a disclosed loose fit; `connectid` is an unregistered agreed value; sources are IETF drafts). `government_id` => `amr [] + ivm ['phy']` is exercised only by the PROVISIONAL fixture | OQ4, OQ8 | 8 |
+| Government-ID rule (`id_age_comparison` semantics, Persona dashboard threshold configuration, and an observed failing under-age run): until all three are observed, a government-ID completion yields no level and the PROVISIONAL future-rule test stays pending | OQ8 | 8 |
+| Government ID: offered, but its age-result location is unobserved. Tested now: completed government-ID inquiry yields no level (inconclusive, neutral page (iii)); government-ID plus selfie yields `estimated`/`selfie` only when the selfie qualifies. The PROVISIONAL synthetic government-ID fixture (mapping `*_verified`, `government_id`, amr `[]`, ivm `['phy']`) is BLOCKED on observation and is rewritten against the observed location | OQ8 | 8 |
+| `not_of_age` vs `inconclusive` outcome tests (Seam 3 item 3, failure paths): PROVISIONAL, blocked on observing a failing/under-age run (selfie age check non-passed; `connect_id_over_16`/`_18` false). Until observed, they assert the design note's rules only | OQ6, OQ7 (status semantics evidenced: `completed` does not prove the age check passed; no failing run observed) | 8 |
+| Page (ii) built vs not, and the page (ii) selection/content/manual tests: blocked on the same observed failing run. Until then page (ii) is NOT built and (iii) is used for every non-success outcome | OQ6 | 8 |
+| (none) `VAULT_MIN_LEVEL` | Decided: `18plus_estimated`; missing/unrecognised value resolved (deny `/vault` for everyone, no Persona redirect, config error logged with no user data). Not blocked; the `18plus_verified` setting is config-flexibility only | n/a |
+| Page (iv), s 63DB loop and verified-only 18+ step | Out of scope while `VAULT_MIN_LEVEL = 18plus_estimated`; revisit only if the parameter is changed (s 63DB scope ruling is recorded as OQ2) | carried forward by name |
+| s 108 adequacy of selfie-only for 18+ / Class 2; whether the 18+ template can pass on selfie alone | OQ1 (open); Slice 3 concern | carried forward by name |
+| Wording or assertions that settle ConnectID's s 63DB classification (treated as inside the s 63DB(1) restricted category until accreditation is resolved, Decision 4) | OQ3 (ConnectID accreditation under the Digital ID Act 2024, open fact, unconfirmed). Page (i) tests assert ConnectID is an equal choice and selfie is always offered, not the classification | carried forward by name |
+| Tenant tests: `removeTargetScope` vs `removeScope` observable effects; `requested_scopes` contents during refresh; refresh exchange has `protocol === 'oauth2-refresh-token'`; first-time silent refresh for a never-requested audience via MRRT; audience missing from `refresh_token.policies` fallback; stale cached token after verification and whether `refresh: true` fixes it; `setAppMetadata` nested-merge; `refresh_token.policies` via Deploy CLI. Fake-`api` tests can assert the Action calls the removal APIs and builds a whole-object write, never that they work; claims remain authoritative | OQ5, OQ9, and Decision 2 live-tenant items | 8 |
+| `returnTo` round trip to the originating page (unit test asserts the parameter only) | OQ10 | 8 |
 
 ---
 
-## Slice 2a-ii Definition of Done — Gating Verdict
+## 5. Manual / sandbox checklist (what automation cannot cover)
 
-**Slice 2a-ii is test-complete and ready for sign-off when:**
+Persona's hosted UI needs camera/document capture, the project owner has ruled out browser automation, and ConnectID cannot be scripted; e2e automation is not planned. Seam 2 handler tests carry the automatable half of the redirect/resume cycle. Use a Persona sandbox for outcomes and a real tenant; seeding `app_metadata` via the Management API is acceptable test setup only. Report each as observed fact.
 
-1. All **Unit Tests (Category A.1–A.6)** pass in CI.
-2. All **Integration Tests (Category B.1–B.7)** pass after manual verification (human testing, curl inspection, Auth0 Dashboard review — not automated).
-3. **Compliance assertions (Category C.1–C.3)** are confirmed:
-   - Route guard prevents unauthenticated and unverified access per s 63D
-   - Persona-only path satisfies s 63DB
-   - Biometric data retention aligns with s 63F
-4. **Implementation is complete:** `storefront-engineer` has delivered the route guard code, `auth0-specialist` has delivered the Post-Login Action, and `persona-specialist` has confirmed Persona integration is ready.
-5. **`returnTo` convention (Principle 6) has been verified** end-to-end per B.4.
-
-**Sign-off authority:** `solution-architect` (design correctness), `osa-compliance-specialist` (statutory compliance), `testing-strategist` (test coverage completeness).
-
----
-
-## Notes for Implementation
-
-- **Fake vs. Real:** Unit tests (A) are immediately actionable and should be written alongside or before route-guard code. Integration tests (B) are blocked until the Auth0 tenant and Persona are configured by the human and `auth0-specialist`, which may take days or weeks. Do not block unit-test completion on integration-test setup.
-- **`returnTo` edge case:** If the user was redirected from an external link or navigates directly to `/auth/login` without a `returnTo` parameter, a sensible default (e.g., `/`) should be used instead of returning to `null` or causing a loop. This is implementation-dependent; document the fallback behavior.
-- **Scope and ACR decoupling:** Decision 1 notes that scopes are independent from ACR/assurance. If the route guard also checks scope, that is defensible (belt-and-suspenders); if it defers scope to the API layer, that is also correct. Either way, document the chosen split and ensure no requests with wrong scope accidentally pass the gate.
-- **Hierarchy future-proofing:** In Slice 3a, when `16plus:verified` is introduced, the guard's logic will need to extend from "exact match" to "required URN or higher in hierarchy." The unit tests above are written to be compatible with that extension — no refactor needed, just new test cases added for the higher tier.
+1. Unverified user, `/community`: page (i) shown, no redirect until click; click goes through `/auth/login`, SSO reused with no login form (no `prompt`), Persona redirect fires, complete inquiry, return, `returnTo` lands on `/community`, verified page shown.
+2. Returning verified user (new session, plain audience-less login): `/community` proceeds with no consent page and no redirect; refresh exchange observed (`protocol` `oauth2-refresh-token`), gated scope granted, true claims.
+3. Unverified user via refresh: gated scope withheld, claims all false, guard shows page (i); no redirect attempted.
+4. First-time silent refresh for an audience the first login never requested (Community, then Vault) returns a token via MRRT; audience missing from `refresh_token.policies` behaviour recorded.
+5. Failed, abandoned and declined inquiries: user stays as before, can retry, `last_attempts` content matches the rules (outcome only, no age/PII), page (iii) shown.
+6. Not-of-age result (BLOCKED until a failing/under-age run is observed, OQ6/OQ7): record what Persona actually returns for a failing selfie age check and for `connect_id_over_16` false; only then page (ii) is built and shown with the non-punitive wording, "check again" shows page (i) then a fresh click, and success afterwards clears the attempt. Until then every non-success shows page (iii).
+6a. Inspect the stored record and logs after pass and fail runs (16+ selfie, 16+ ConnectID): `app_metadata.osa` and Action logs contain only the allowlist (no URLs, coordinates, scores, estimated age, behaviours, birthdate/email); redirect URL carried `reference-id` equal to the user id; a completed government-ID-only inquiry yields no level and shows page (iii); government ID plus selfie yields `estimated` via selfie only when the selfie age check passed.
+6b. 18+ (PROVISIONAL until an 18+ selfie inquiry and an 18+ ConnectID inquiry are inspected): record the 18+ selfie age-check configuration and whether `connect_id_over_18` exists and populates; update the provisional 18+ tests accordingly.
+7. Token contents: `osa/*` on the audience access token only; absent from ID token, `/userinfo`, `session.user`; literal `acr`/`amr` not set; four ACR URNs and method claims as designed for each method actually available.
+8. Already-satisfied higher-level user (real or seeded `18plus_*`): requesting 16+ mints provenance of the held level and never redirects (end-to-end ACR regression).
+9. `18plus_verified` after `16plus_*`: 18+ success clears both `last_attempts`; verified-vs-estimated outcome per method as the template actually behaves.
+10. Once Vault is exercised with `VAULT_MIN_LEVEL = 18plus_estimated`: `18plus_estimated` and `18plus_verified` holders pass; `16plus_*`-only holder is redirected to the 18+ template.
+11. Plain login and Tier 0 browsing never reach Persona; stale cached token after verification and `refresh: true` behaviour; `removeTargetScope` vs `removeScope` effects; `setAppMetadata` nested-merge.
+12. Persona template offers selfie, ConnectID and government ID as equal choices on both thresholds, selfie always present; page (i) copy matches the methods offered (criterion G). Review check: method is not read by any gate.
 
 ---
 
-**Test Plan Status:** Ready for implementation.
+## 6. Existing tests: valid vs retarget (triage under the new closure rules)
 
-**Reviewed by:** `testing-strategist` (this document).
+| Existing test | Verdict |
+|---|---|
+| `session.test.ts`: no session gives `unauthenticated` | Stays valid. |
+| `session.test.ts` / `osaClaims.test.ts`: opaque token, thrown `getAccessToken`, missing `osa/claims`, all-false claims, truthy-non-boolean, malformed `osa/claims`, literal `acr`/`amr` regression | Stay valid as fail-closed cases, re-pointed at the level-parameterised guard (Seam 4); rename to the unverified state if the type changes. |
+| Payload with only `16plus_estimated: true` gives verified | Retarget: must also carry the correct `aud` and gated `scope`; token fixtures currently omit `aud`/`scope` and would wrongly pass once the guard checks them. Add three-factor and cross-audience cases. |
+| `18plus_verified: true` **alone** (other booleans missing/false) satisfies the 16+ gate | Remove/retarget: consumers do not infer a higher level. Replace with: a payload minted by the Seam 1 function for any 18+ level (all required booleans true by closure) verifies Community; a hand-built payload with only the higher boolean true and `16plus_estimated` false is unverified. |
+| Tests asserting `16plus_verified` satisfies `16plus_estimated` by the guard | Move to Seam 1 closure tests (mint-time); the guard test takes the minted payload. |
+| Tests/fixtures asserting `18plus_estimated` is not a level, or a three-level model (`16plus_estimated < 16plus_verified < 18plus_verified` chain), or `resolveHeldLevel` returning a single "highest" level | Remove/retarget: four levels, two axes, no "highest held level"; `16plus_verified` vs `18plus_estimated` incomparable. |
+| `osa/verification` as an object keyed by level, `method: "persona_facial"`, `["x-connectid"]` AMR, `osa/ivm=["phy"]` only for government ID | Retarget: `osa/verification` is the array of real records with the current record shape; AMR/ivm per the method mapping (`selfie` facliv; `connectid` ivm `connectid`, amr `[]`); `x-connectid` removed. |
+| `resolveCommunityVerification` hard-coded to Community | Retarget to the level-parameterised resolver; keep a thin Community wrapper test and add a Vault wrapper at `VAULT_MIN_LEVEL = 18plus_estimated`. |
+| Any test relying on a guard-side trigger of `acr_values`, or a login URL carrying `audience`/gated scope from plain login | Remove; plain login is audience-less. |
+| Page tests for gated routes | None exist; new (Seam 5). |
 
-**To be signed off by:** `solution-architect` (design correctness), `osa-compliance-specialist` (statutory compliance), at the time Slice 2a-ii Definition of Done is assessed.
+---
+
+## 7. Deferred by accepted gaps (do not expect these tests)
+
+Per criterion F: no access-token signature verification in the page guard (decode-only is tested; the unsigned `fakeJwt` helper stays; required before any bearer-accepting API/MCP endpoint); no expiry/re-verification tests (`verified_at` is audit-only); no withdrawal-of-consent tests; no test that Persona destroys data; no retry-limit/cooldown tests (the stored `not_of_age` record is deliberately not used to block, and a test asserting it does not block a re-attempt is in scope: decision table row 5 with an existing `last_attempts` entry still redirects); `facliv` as a loose fit for estimation is accepted and disclosed, not tested for adequacy; no FGA tests; no API/MCP independent-validation tests (later slices); Vault content tests (Slice 3). `/vault` stays the placeholder and is not wired before an 18+ inquiry is inspected (compliance condition); 18+ guard tests use synthetic fixtures labelled PROVISIONAL.
+
+---
+
+## 8. Test-completeness gate (used before `project-owner` marks 2a-ii Done)
+
+Test-complete only when all hold. Granted and denied polarities are both mandatory for the compliance gate.
+
+1. Seams 1-3 (Action) and Seams 4-5 (website) unit tests were written test-first (red-then-green evident or reported) and pass via the project test entry points, **including** the Action's `test/*.test.js` run command with a non-zero test count and the single-file bundle check.
+2. Access-denied paths are explicit and equal in weight to granted: guard (missing, false, wrong audience, wrong scope, cross-audience, malformed, incomparable levels, `16plus_*`-only against the Vault requirement) and Action (every section 3 failure yields no verification write and no verified mint). A happy-path-only suite fails the gate.
+3. Closure (including 18plus_estimated implies only 16plus_estimated; incomparable pair), union-of-closures claims with four booleans always present, and provenance-precedence tests exist, plus both ACR regressions covering both entry paths.
+4. The mint-only vs gated decision-table matrix (rows 1-9 and the additional trigger cases) passes, including refresh never redirecting and holders never redirected.
+5. `last_attempts` write/clear/ignore rules, the no-PII/age/raw-response assertions, and the `osa/last_attempt` emission rule are covered; `THRESHOLDS` config-only extension test exists.
+6. Validation tests cover every criterion A clause individually and the full `validateInquiry` matrix (status completed; reference-id equal, different, absent; template per threshold; each per-verification matrix row including the NOT_REQUIRED-failure, ConnectID false/null, verified-wins, government-ID-only inconclusive, government-ID-plus-selfie and unknown-type cases), forged URL params, fail-closed API errors, key-name style tests, and the `buildRedirectUrl` `reference-id` = `user_id` test; criterion D allowlist/no-raw-response/no-logging assertions exist. Both polarities (pass and deny) present for every row.
+7. Guard and page tests cover: lazy `getAccessToken` for both audiences with status plus gated scopes, `VAULT_MIN_LEVEL = 18plus_estimated` (plus the one config-flexibility test), pages (i)-(iii) selection and content criteria (no auto-redirect, equal-weight go back, non-punitive page (ii) wording never stating or implying age, method-retained disclosure), and plain login never gated (criterion C). Existing tests retargeted per section 6.
+8. Blocked items (section 4) are resolved with tests against observed facts, or carried forward by name in the verdict. The first build is test-complete for 16+ selfie and 16+ ConnectID as observed; government ID is offered but yields no level until observed (tested as inconclusive; the PROVISIONAL mapping fixture is blocked on OQ8 and named in the verdict); the 18+ paths and the `not_of_age`/`inconclusive` tests are PROVISIONAL and are named as such in the verdict until an 18+ selfie inquiry, an 18+ ConnectID inquiry and a failing run have been inspected (page (ii) tests stay blocked on the failing run, OQ6/OQ7). Tenant tests (OQ5, OQ9, OQ10) observed. `VAULT_MIN_LEVEL = 18plus_estimated` is decided; OQ1 (s 108 adequacy, open) and OQ3 (ConnectID accreditation, open fact) are carried forward; OQ2 is recorded, not required for 2a-ii.
+9. Manual checklist (section 5) executed and reported with observed results.
+10. Static checks: no other writer of `app_metadata.osa`; no Persona key, return route, or Management API client in `storefront/`; no `acr_values` used as a trigger anywhere; no `addScope` in the Action; no `osa/*` set on the ID token.
+11. Accepted gaps (section 7) are named in the sign-off, not hidden.
+12a. Review item: the government-ID "not yet accepted" notice on page (i) stays until the government-ID yes/no age answer has been observed and mapped (OQ8); removing it is part of enabling government ID (with the mapping test rewritten against the observed location). A gate check that the notice is present while the mapping is PROVISIONAL.
+12. Criterion G is covered (Seam 1 item 9, the government-ID matrix rows including the cannot-yield-a-level regression, section 3), page (i) lists all three methods with per-method consent and no promise that every method is accepted, and the government-ID plus selfie design question is reported to `solution-architect`.
+13. Method is never a gate input: guard tests show `osa/ivm`, `osa/amr` and `osa/verification` method values do not alter the result (Seam 4); selfie-always-offered is a page (i) and template review check. 18+ paths are PROVISIONAL, `/vault` is not wired in 2a-ii, and 18+ guard tests use synthetic fixtures labelled provisional.
+
+Verdict is issued to `project-owner` as test-complete or not, with the specific missing item.

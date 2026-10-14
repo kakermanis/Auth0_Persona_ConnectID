@@ -1,358 +1,136 @@
 # Slice 2a: Persona API Flow Confirmation
 
-**Owner:** persona-specialist  
-**Scope:** Verified current Persona API details for Slice 2a's Auth0 Post-Login Action implementation  
-**Date:** 2026-09-16  
-**Status:** COMPLETE — 4/4 Items Verified Against Current Documentation
+**Owner:** `persona-specialist`. **Scope:** Persona API facts the Slice 2a Auth0 Post-Login Action depends on: hosted-UI redirect, `/continue` return, server-side inquiry fetch, status semantics, validation inputs, and what the API does and does not expose for method and age outcome. For the design and decisions see `docs/slice2a-design-note.md` (sections "Verification model, stored record, and token contract", "Step-up flow: Action-orchestrated, website decides from token claims", "Persona configuration: per age threshold, config-only extension", and "Acceptance Criteria"); for the method-to-level mapping, field paths and open items see `docs/slice2a-persona-verification.md`.  
+**Status:** Documented API facts confirmed against current Persona docs (version 2026-09-29, checked 2026-10-14). Response shape for the selfie and ConnectID paths on the 16+ template observed in the Sandbox; the 18+ template, failing or under-age runs and government ID are unobserved and tracked in `docs/slice2a-persona-verification.md`.
 
 ---
 
-## Executive Summary
-
-This document verifies the four critical implementation details for Slice 2a's Auth0 Post-Login Action against Persona's current public API documentation at `https://docs.withpersona.com`. Each item below is either CONFIRMED with exact citations or flagged as UNCERTAIN where the documentation is incomplete or ambiguous.
-
-**Key Finding:** All four implementation details are CONFIRMED with precise specifications. Auth0 Post-Login Action code can proceed immediately against these verified details.
-
----
-
-## Item 1: Hosted UI Redirect URL Format & Query Parameters
-
-**Question:** What is the exact hosted-UI redirect URL format and required query parameters for starting an inquiry with a specific template ID?
-
-### Design Assumption
-The design note assumes `https://inquire.withpersona.com/verify` with `template_id` and `reference_id` parameters.
-
-### Verified Finding: CONFIRMED ✓
-
-**Exact URL Format:**
-```
-https://inquiry.withpersona.com/verify
-```
-
-**Required Query Parameters for Initial Inquiry Launch:**
-
-1. **`inquiry-template-id`** (required)
-   - Format: string starting with `itmpl_`
-   - Example from design: `PERSONA_16PLUS_TEMPLATE_ID_PLACEHOLDER`
-   - Purpose: Specifies which verification template (e.g., facial-liveness-only inquiry) to use
-
-2. **`reference-id`** (recommended)
-   - Format: string; any value that uniquely identifies the end user
-   - Example: `event.user.user_id` from Auth0
-   - Purpose: Ties the inquiry to your internal user record for audit/reference
-   - Per Persona docs: "a string that uniquely identifies the end user who is completing this inquiry"
-   - Note: Persona does NOT treat reference IDs as PII
-
-3. **`redirect-uri`** (required for completion callback)
-   - Format: URL-encoded string; must be pre-approved in Persona dashboard
-   - Example: `https://{AUTH0_DOMAIN}/continue`
-   - Purpose: Destination URL Persona redirects to after user completes verification
-   - If omitted: users see a static success page without a "continue" button (poor UX)
-   - If includes query string: use `encodeURIComponent` or manually escape `&` as `%26`
-
-4. **`environment-id`** (optional)
-   - Format: string starting with `env_`
-   - Purpose: Target Sandbox vs. Production environment explicitly
-   - If omitted: uses default environment
-
-**Complete Example URL (Auth0 Action code):**
-```javascript
-const redirectUri = `https://${event.secrets.AUTH0_DOMAIN}/continue?state=${state}`;
-const personaUrl = `https://inquiry.withpersona.com/verify?` +
-  `inquiry-template-id=${PERSONA_TEMPLATE_ID}&` +
-  `reference-id=${event.user.user_id}&` +
-  `redirect-uri=${encodeURIComponent(redirectUri)}`;
-api.redirect.sendUserTo(personaUrl);
-```
-
-**Source:** 
-- `https://docs.withpersona.com/hosted-flow.md` (URL format, template ID & reference ID parameters)
-- `https://docs.withpersona.com/hosted-flow-parameters.md` (redirect-uri behavior, parameter encoding)
-- `https://docs.withpersona.com/reference-ids.md` (reference-id semantics)
-
----
-
-## Item 2: Inquiries API Endpoint & Response Shape for Status Check
-
-**Question:** What is the exact back-channel API endpoint, response structure, and field path for checking inquiry status?
-
-### Design Assumption
-The design assumes `GET https://withpersona.com/api/v1/inquiries/{id}` and checks `inquiry.status === 'completed'`.
-
-### Verified Finding: CONFIRMED (with structural clarification) ✓
-
-**Exact Endpoint:**
-```
-GET https://api.withpersona.com/api/v1/inquiries/{inquiry-id}
-```
-
-**Path Parameter:**
-- `inquiry-id` (required): the inquiry ID returned by Persona (format: `inq_...`)
-
-**Query Parameters (recommended):**
-- `?include=verifications` — includes related verification records (needed to confirm which verification types were completed)
-
-**Response Status Field Location:**
-```json
-{
-  "data": {
-    "id": "inq_zEx4jL84ShbUyuwX6AzPSqt6",
-    "type": "inquiry",
-    "attributes": {
-      "status": "completed",
-      "completed-at": "2026-09-16T14:32:00Z",
-      "created-at": "2026-09-16T14:30:00Z",
-      "fields": { "name": { "value": null }, ... },
-      "reference-id": "user_123"
-    },
-    "relationships": {
-      "verifications": {
-        "data": [
-          { "id": "ver_123", "type": "verification/selfie" }
-        ]
-      }
-    }
-  },
-  "included": [
-    {
-      "id": "ver_123",
-      "type": "verification/selfie",
-      "attributes": { "created-at": "...", ... }
-    }
-  ]
-}
-```
-
-**Status Field Reference:**
-- **Location:** `data.attributes.status` (top-level attributes object)
-- **Completion Check:** `data.attributes.status === "completed"`
-- **Related Timestamp:** `data.attributes.completed-at` — ISO 8601 datetime; non-null indicates inquiry is finished
-- **Possible Status Values:** "created", "pending", "completed", "expired", "failed", "needs_review", "approved", "declined"
-  - Note: Persona may add new status values in future without versioned API update
-
-**Verification Type Check (for AMR mapping):**
-- **Location:** `data.relationships.verifications[].type` (when `?include=verifications` is added to query)
-- **Value for Facial Liveness:** `"verification/selfie"`
-- **Auth0 Action Mapping:** When type is `"verification/selfie"`, construct AMR as `["facliv"]` (per RFC 8176)
-
-**Complete Example API Call (Auth0 Action):**
-```javascript
-const response = await fetch(
-  `https://api.withpersona.com/api/v1/inquiries/${inquiryId}?include=verifications`,
-  {
-    method: 'GET',
-    headers: {
-      'authorization': `Bearer ${event.secrets.PERSONA_API_KEY}`,
-      'Persona-Version': '2023-01-05',
-      'accept': 'application/json'
-    }
-  }
-);
-const json = await response.json();
-
-if (json.data.attributes.status === 'completed') {
-  // Inquiry is complete; check verification type
-  const verifications = json.data.relationships.verifications.data;
-  const hasSelfieLiveness = verifications.some(v => v.type === 'verification/selfie');
-  // If true, grant AMR ["facliv"] and custom claim
-}
-```
-
-**Source:**
-- `https://docs.withpersona.com/api-reference/inquiries/retrieve-an-inquiry.md` (endpoint path, response schema, status field, completed-at timestamp)
-- `https://docs.withpersona.com/api-reference/inquiries/list-all-inquiries.md` (status values, JSON:API structure with relationships)
-- `https://docs.withpersona.com/inquiries.md` (inquiry lifecycle, status semantics)
-- Earlier persona-specialist findings: `docs/slice2a-persona-verification.md` (verification/selfie type structure)
-
----
-
-## Item 3: Back-Channel API Authentication Header & Scheme
-
-**Question:** What authentication header/scheme is required for back-channel Inquiries API calls?
-
-### Design Assumption
-The design assumes an API key passed in an `Authorization` header (scheme not explicitly stated).
-
-### Verified Finding: CONFIRMED ✓
-
-**Authentication Scheme:** Bearer Token
-
-**Header Format:**
-```
-Authorization: Bearer {API_KEY}
-```
-
-**API Key Format:**
-- **Sandbox keys:** start with `persona_sandbox_...`
-- **Production keys:** start with `persona_production_...`
-- **Retrieval:** Available in Persona Dashboard → API → API Keys
-
-**Example Header Usage (Auth0 Action):**
-```javascript
-const headers = {
-  'authorization': `Bearer ${event.secrets.PERSONA_API_KEY}`,
-  'Persona-Version': '2023-01-05',
-  'accept': 'application/json',
-  'content-type': 'application/json'
-};
-```
-
-**Additional Required Headers (for all API calls):**
-- **`Persona-Version`** (required): API version date (e.g., `2023-01-05`)
-- **`accept`** (required): `application/json`
-- **`content-type`** (required): `application/json`
-
-**Security Notes from Persona Documentation:**
-- Do not share secret API keys in public code (GitHub, client-side, etc.)
-- API keys are environment-specific; ensure the key matches your Persona environment (Sandbox vs. Production)
-- By default, API permissions are unrestricted; review key permission settings in dashboard for principle-of-least-privilege
-
-**Source:**
-- `https://docs.withpersona.com/api-quickstart-tutorial.md` (Bearer token format, API key management, required headers)
-- `https://docs.withpersona.com/api-reference.md` (authentication overview)
-
----
-
-## Item 4: Redirect-Back-to-Auth0 URL/Callback Mechanism
-
-**Question:** What is the redirect-back-to-Auth0 URL/callback parameter convention? Does Persona redirect with an `inquiry-id` query param, or does Auth0's own resumption mechanism handle completion?
-
-### Design Assumption
-The design assumes Persona redirects back to Auth0's `continue` endpoint and Auth0's Post-Login Action's `onContinuePostLogin` handler validates the inquiry.
-
-### Verified Finding: CONFIRMED (with execution flow clarification) ✓
-
-**Redirect Mechanism:**
-
-1. **Initial Redirect (Auth0 Action sends user to Persona):**
-   - Auth0 Action constructs Persona Hosted UI URL with `redirect-uri` parameter
-   - Example: `redirect-uri=https://{AUTH0_DOMAIN}/continue?state={state}`
-
-2. **After User Completes Verification in Persona:**
-   - Persona redirects the user back to the `redirect-uri` specified in step 1
-   - **Query parameter appended by Persona:** `?inquiry-id={inquiry_id}`
-   - Exact redirect: `https://{AUTH0_DOMAIN}/continue?state={state}&inquiry-id={inq_abc123}`
-   - HTTP method: GET
-
-3. **Auth0 Resumption:**
-   - The `inquiry-id` query parameter lands in Auth0's continuation endpoint
-   - Auth0's Post-Login Action's `onContinuePostLogin` hook is triggered
-   - The Action extracts `inquiry-id` from the continuation context (Auth0 provides this via `event.state.inquiry_id` or similar Auth0-specific mechanism)
-   - The Action then performs the back-channel validation (Item 2) using the `inquiry-id`
-
-**Persona's Parameters in Redirect:**
-- **Sole parameter added by Persona:** `inquiry-id` (the completed inquiry identifier)
-- Persona does NOT include status, verification data, or other payload in the redirect itself
-- All verification data is fetched by Auth0 via back-channel API call (Item 2)
-
-**Callback Event (Alternative / Supplementary):**
-- Persona also supports webhooks: an `inquiry.completed` event is sent via POST to a registered webhook endpoint
-- **Event Trigger:** "Occurs whenever an inquiry completes all the configured verifications"
-- Webhook structure: JSON:API format with inquiry status and completion timestamp
-- **For Slice 2a:** The redirect mechanism (polling/back-channel on `onContinuePostLogin`) is simpler and sufficient; webhooks are optional but could be used for audit/logging
-
-**Complete End-to-End Flow (Auth0 Action Pseudocode):**
-```javascript
-// ===== INITIAL LOGIN =====
-// Handle initial login request with acr_values
-if (!event.user.app_metadata.sixteen_plus_estimated) {
-  const state = generateState();
-  const redirectUri = `https://${event.secrets.AUTH0_DOMAIN}/continue?state=${state}`;
-  const personaUrl = `https://inquiry.withpersona.com/verify?` +
-    `inquiry-template-id=${PERSONA_TEMPLATE_ID}&` +
-    `reference-id=${event.user.user_id}&` +
-    `redirect-uri=${encodeURIComponent(redirectUri)}`;
-  api.redirect.sendUserTo(personaUrl);
-}
-
-// ===== ON CONTINUATION (after Persona redirects back) =====
-if (event.request.query.inquiry_id) {
-  const inquiryId = event.request.query.inquiry_id;
-  
-  // Back-channel validation (Item 2)
-  const response = await fetch(
-    `https://api.withpersona.com/api/v1/inquiries/${inquiryId}?include=verifications`,
-    {
-      headers: {
-        'authorization': `Bearer ${event.secrets.PERSONA_API_KEY}`,
-        'Persona-Version': '2023-01-05',
-        'accept': 'application/json'
-      }
-    }
-  );
-  const inquiry = await response.json();
-  
-  if (inquiry.data.attributes.status === 'completed') {
-    // Grant the claim
-    event.user.app_metadata = event.user.app_metadata || {};
-    event.user.app_metadata.sixteen_plus_estimated = true;
-    event.user.app_metadata.sixteen_plus_estimated_inquiry_id = inquiryId;
-    event.user.app_metadata.sixteen_plus_estimated_date = new Date().toISOString();
-    event.user.app_metadata.sixteen_plus_estimated_method = 'persona_facial';
-    api.user.setAppMetadata('sixteen_plus_estimated', true);
-  } else {
-    // Verification failed
-    api.redirect.sendUserTo(`https://{app_domain}/statutory-restriction?reason=verification_failed`);
-  }
-}
-```
-
-**Source:**
-- `https://docs.withpersona.com/hosted-flow-parameters.md` (redirect-uri behavior, inquiry-id parameter, parameter encoding)
-- `https://docs.withpersona.com/resuming-inquiries.md` (inquiry-id and session-token in URL; completion callback mechanics)
-- `https://docs.withpersona.com/events.md` (webhook events: `inquiry.completed`)
-- `docs/slice2a-design-note.md` (Decision 2: step-up flow mechanism with Post-Login Action + onContinuePostLogin handler)
-
----
-
-## Summary: Auth0 Post-Login Action Implementation Checklist
-
-| Item | Detail | Verification Status |
-|------|--------|---------------------|
-| **Hosted UI URL** | `https://inquiry.withpersona.com/verify` | CONFIRMED |
-| **Template ID Parameter** | `inquiry-template-id=PERSONA_16PLUS_TEMPLATE_ID_PLACEHOLDER` | CONFIRMED (value from design note) |
-| **Reference ID Parameter** | `reference-id={user_id}` | CONFIRMED |
-| **Redirect URI Parameter** | `redirect-uri={URL_encoded_callback}` must be pre-approved | CONFIRMED |
-| **Back-Channel Endpoint** | `GET https://api.withpersona.com/api/v1/inquiries/{inquiry-id}?include=verifications` | CONFIRMED |
-| **Status Check** | `data.attributes.status === "completed"` | CONFIRMED |
-| **Verification Type** | `data.relationships.verifications[].type === "verification/selfie"` | CONFIRMED |
-| **Auth Header** | `Authorization: Bearer {persona_sandbox/production_KEY}` | CONFIRMED |
-| **Redirect-Back Mechanism** | Persona appends `?inquiry-id={id}` to redirect-uri; Auth0 resumes via `onContinuePostLogin` | CONFIRMED |
-| **Callback Query Param** | `inquiry-id` (sole parameter from Persona) | CONFIRMED |
-| **AMR Value** | `["facliv"]` (per RFC 8176 for facial liveness) | CONFIRMED (per design note Decision 1) |
-
----
-
-## Key Implementation Notes for Auth0 Specialist
-
-1. **Template ID (`PERSONA_16PLUS_TEMPLATE_ID_PLACEHOLDER`):** Confirmed from design note; this is the facial-liveness-only inquiry template from Persona dashboard. No further verification needed.
-
-2. **Redirect-URI Pre-Approval:** The `redirect-uri` parameter must be explicitly approved in the Persona dashboard. Per human confirmation, this is done via the Persona dashboard's **Allowed domains** setting (not "Security → Allowed Redirect URIs" — that navigation path does not exist in the current dashboard). Add your Auth0 domain (e.g., `your-tenant.us.auth0.com`) to the allowed domains list. Domain-level approval covers all paths on that domain, including Auth0's `/continue` endpoint.
-
-3. **State Parameter:** The design note shows `redirect-uri=https://{AUTH0_DOMAIN}/continue?state={state}`, but state management is Auth0-specific. Verify with auth0-specialist how Auth0 handles state passing through the `onContinuePostLogin` context; the `inquiry-id` query param from Persona will land alongside or after state.
-
-4. **Verification Type Mapping:** When checking `relationships.verifications[].type`, ensure the response includes verifications via `?include=verifications`. Without this query param, the verifications array will be empty (JSON:API lazy-loading), and the verification type check will fail silently.
-
-5. **API Key Storage:** Store `PERSONA_API_KEY` in Auth0 Secrets; use `event.secrets.PERSONA_API_KEY` in the Action. Ensure the key matches your Persona environment (Sandbox for Slice 2a-ii dev/staging, Production for live).
-
-6. **Persona-Version Header:** Always include `'Persona-Version': '2023-01-05'` in API requests. If omitted, the API response structure may differ or the request may be rejected.
-
-7. **Webhook Alternative (Optional):** For additional audit/logging, Persona's `inquiry.completed` webhook event can supplement the back-channel polling. This is not required for Slice 2a; the redirect + back-channel validation is sufficient.
-
----
+## Role of Persona in the design
+
+The Auth0 Post-Login Action is the only component that talks to Persona: it redirects the user out, handles the return on `/continue`, and fetches the inquiry server-side. The Action computes the verification level only from that fetched inquiry. URL parameters are never evidence; only `inquiry-id` is read from the callback. Any Persona-supplied or URL-supplied hint (including a `connect-id-over-16` style redirect-URL value) is unsigned and never evidence.
+
+There are two Persona inquiry templates, one per age threshold, held in Action secrets `PERSONA_TEMPLATE_ID_16PLUS` and `PERSONA_TEMPLATE_ID_18PLUS`. One template per threshold carries all methods (selfie, ConnectID, government ID; government ID has no observed age result and yields no level). The 18+ template is a clone of the 16+ template with an added inquiry field `connect_id_over_18`. Which template is used is chosen from the threshold the request requires (design note, section "Persona configuration: per age threshold, config-only extension").
+
+## 1. Hosted UI redirect (Action to Persona)
+
+Source: `https://docs.withpersona.com/hosted-flow-parameters.md`
+
+- Base URL: `https://inquiry.withpersona.com/verify`.
+- `inquiry-template-id`: required to create a new inquiry; the threshold's template ID (`itmpl_...`).
+- `reference-id`: set to the Auth0 `user_id`. It is present on the fetched inquiry only when supplied at inquiry creation (a direct test link yields none), so the Action's redirect must always pass it. Persona creates an account if none matches, and inquiries with the same `reference-id` share an account. Do not combine with `account-id`.
+- `redirect-uri`: the Auth0 `/continue` URL for the tenant. Special characters must be escaped (`&` as `%26`); without it the success page has no continue button. A redirect-URI/domain allowlist applies (`https://docs.withpersona.com/hosted-flow-security.md`); how it is configured in the dashboard is a manual tenant step recorded in `docs/slice2a-auth0-dashboard-setup.md`, not restated here.
+- `environment-id` (optional): selects Sandbox vs Production.
+- Construction happens in the Action via `api.redirect.sendUserTo`; state travel is the Action's concern (design note, section "Step-up flow: Action-orchestrated, website decides from token claims").
+
+## 2. Return on `/continue`
+
+Source: `https://docs.withpersona.com/hosted-flow-parameters.md`, `https://docs.withpersona.com/hosted-flow-redirecting-on-complete.md`
+
+- The documented callback parameter is `inquiry-id` (GET). The parameters page does not document a `status` parameter on the redirect. Treat `inquiry-id` as the only input; everything else is fetched.
+- The user can reach `/continue` without completing the inquiry, and the parameter proves nothing about the outcome. `onContinuePostLogin` therefore re-derives the threshold server-side and always fetches the inquiry (section 3).
+- How Auth0 exposes the query string inside `onContinuePostLogin` (`event.request.query` vs other) is an Auth0 detail for `auth0-specialist` to confirm in the tenant; it is not asserted here.
+
+## 3. Server-side inquiry fetch
+
+Source: `https://docs.withpersona.com/api-reference/inquiries/retrieve-an-inquiry.md`
+
+- Endpoint: `GET https://api.withpersona.com/api/v1/inquiries/{inquiry-id}?include=verifications`.
+- Auth: `Authorization: Bearer <API key>` (required). The key is an Action secret and is never in the website.
+- Optional headers: `Persona-Version` (the retrieve page lists 2026-09-29 and earlier), `Key-Inflection` (`camel`, `kebab`, `snake`). Pin both explicitly in the Action so the response shape is stable (the observed shape was captured with `Key-Inflection: kebab`); the version to pin is a decision for `auth0-specialist` with the user.
+- `include` controls which related resources are serialized in `included`; without `include=verifications` the verification objects are not expanded.
+- Relevant response fields (observed, kebab inflection; top-level attributes and relationships are kebab-case, inquiry field names and check names are snake_case):
+  - `data.attributes.status`
+  - `data.attributes.reference-id` (nullable string)
+  - `data.attributes.completed-at`, `failed-at`, `expired-at`, `decisioned-at` and other timestamps (mostly nullable)
+  - `data.relationships.inquiry-template.data.id`: the template the inquiry was created from (Dynamic Flow; `template` is Legacy 2.0 only and was not present)
+  - `data.relationships.verifications` and `included[]` objects of type `verification/*`
+  - `data.attributes.fields`: each entry is `{type, value}`; the schema depends on the template (for this project: `connect_id_over_16`, `connect_id_over_18` on the 18+ template, `selfie_age_estimated`, and others)
+
+The inquiry response also carries sensitive material that the Action must never persist or log: the selfie verification includes biometric photo and video URLs and similarity scores, and `fields` can include birthdate and government-ID values. The Action reads only the fields named in section 4.
+
+Endpoint host: `api.withpersona.com`, as on the retrieve page; the inspection script uses it by default and it answered for the user's Sandbox key.
+
+## 4. Validation criteria (fail closed)
+
+The Action accepts an inquiry as grounds for a verified level only if all hold, mirroring design note section "Acceptance Criteria":
+
+1. The fetch succeeds (any Persona API error fails closed).
+2. `data.attributes.status` is `completed` (the only terminal-success value observed; section 5).
+3. `data.attributes.reference-id` equals the logged-in Auth0 `user_id`.
+4. `data.relationships.inquiry-template.data.id` equals the configured template for the threshold the user attempted (re-derived server-side at `/continue`).
+5. The method is the `type` of the `included[]` verification objects (matched to `data.relationships.verifications.data[]`), and the age outcome is read for that method:
+   - `verification/selfie` with status `passed` (level `*_estimated`): the check `selfie_age_threshold_comparison` in that verification's `attributes.checks[]` has status `passed`. The verification status alone is not enough.
+   - `verification/digital-id-connect-id` with status `passed` (level `*_verified`): `data.attributes.fields.connect_id_over_16` (16+ template) or `fields.connect_id_over_18` (18+ template) is boolean `true`.
+   - Any other verification type has no observed age result and yields no level. Each verification is evaluated on its own; the `*_verified` one wins if several qualify. A government-ID verification has no observed age result, so a completed government-ID inquiry yields no level (neutral message) until observed (design note, sections "3. Persona configuration: per age threshold, config-only extension" and "Acceptance Criteria" (criterion G)).
+
+Anything not derivable, missing, null, of unexpected type, or an unknown new status value fails closed. The full mapping and field paths are in `docs/slice2a-persona-verification.md`.
+
+## 5. Inquiry status semantics (as documented)
+
+Source: `https://docs.withpersona.com/model-lifecycle.md`; value list from the retrieve-inquiry page.
+
+Documented values: `created`, `pending`, `completed`, `expired`, `failed`, `needs_review`, `approved`, `declined`. The retrieve page warns the list may grow.
+
+| Status | Documented meaning |
+|---|---|
+| `created` | Set when the inquiry is first created |
+| `pending` | Set when the end user submits a document or begins a verification |
+| `completed` | Set when the end user reaches the Completed screen |
+| `failed` | Set when the end user reaches the Failed screen |
+| `expired` | Set when the inquiry exceeds 24 hours, or the configured duration, after creation |
+| `needs_review`, `approved`, `declined` | Applied through post-inquiry processes (workflows) or manually |
+
+Consequences for the Action:
+
+- There is no `abandoned` status. A user who walks away ends as `created`/`pending` and later `expired`.
+- `failed` is defined only as the user reaching the Failed screen. No reason code is documented for it, so `failed` cannot by itself distinguish under-age from a technical or fraud failure.
+- `completed` is defined by the user reaching the Completed screen, not by verification outcomes. It does NOT by itself prove the age check passed: the observed selfie inquiry was `completed` with `verification/selfie` passed while its age outcome lives only in the check `selfie_age_threshold_comparison`. Outcome decisions in the post-inquiry phase (`approved`, `declined`, `needs_review`) exist only if the template or a workflow sets them; none were observed.
+- Observed: both the selfie and the ConnectID inquiries ended `completed`. The Action treats `completed` as terminal success and additionally requires the explicit age pass for the method (section 4). A non-qualifying user is expected to come back `failed` or with a false age outcome; this is UNOBSERVED (see section 8).
+- `pending`, `created`, `expired`, `failed`, `needs_review`, `declined` and unknown values are non-success: no verification write, neutral outcome (design note, section "Step-up flow: Action-orchestrated, website decides from token claims").
+
+## 6. Webhooks
+
+Not used. The design has no webhook (see the design note). The Action's synchronous fetch on `/continue` is the only source of the outcome.
+
+## 7. What the documented API does and does not expose
+
+Source: retrieve-an-inquiry page; `https://docs.withpersona.com/api-reference/verifications/selfie-verifications.md`; `https://docs.withpersona.com/verification-checks.md`; `https://docs.withpersona.com/2026-09-29/llms.txt`.
+
+Documented:
+
+- Method: the `verifications` relationship, with `verification/*` objects in `included`, shows which verification types ran. Verification status values: initiated, submitted, tentatively_passed, tentatively_failed, passed, failed, requires_retry, skipped, canceled, confirmed (some type-specific).
+- Checks: each verification may have checks with status (passed, failed, not_applicable, pending), required/not required, and category. Reasons are referred to a Help Center article, not defined in the API reference.
+- The inquiry object has no dedicated age attribute and no attribute stating the method used; the method is the type of the included verification.
+- `failed` has no documented reason.
+
+Observed in the Sandbox (16+ template; `scripts/persona-inspect/inspectResult.txt`, `shapeResult.txt`):
+
+- Selfie path: only `verification/selfie` (status `passed`). The age outcome is the check `selfie_age_threshold_comparison` (`passed`, requirement `not_required`). Other checks can fail without failing the verification (`selfie_glasses_detection` was `failed` while the verification passed), so verification status does not prove the age. The inquiry field `selfie_age_estimated` exists (number). The raw verification carries photo and video URLs, similarity scores and face coordinates, which must never be persisted or logged.
+- ConnectID path (same 16+ template): only `verification/digital-id-connect-id` (status `passed`), with no checks and no age attribute. The age outcome is the inquiry field `connect_id_over_16` (boolean, observed `true`), populated by the inquiry flow after completion. Fetching the verification individually (`GET /verifications/{id}`, the script's `verifications` command) was also run on a real 16+ ConnectID inquiry and returned only the shared attributes (status, timestamps, country-code, redacted-at, tags), with no checks and no age attribute, exactly as in `include=verifications`. The Action therefore needs only one call, `GET /inquiries/{id}?include=verifications`. That a user cannot overwrite it is user-confirmed, not independently verified. ConnectID is therefore visible in the API.
+- `reference-id` is present only when supplied at inquiry creation.
+
+Unobserved:
+
+- The 18+ template (the added field `connect_id_over_18`), a failing or under-age run for either method, and an under-age government-ID run. Nothing documented or observed separates under-age from a technical or fraud failure.
+
+## 8. Open items
+
+Settled by observation on the 16+ template: method discoverability for selfie and ConnectID, the age-outcome location for each, and `completed` as the terminal-success status.
+
+Still open, to verify after the build (UNOBSERVED), with run instructions in `docs/slice2a-persona-verification.md`:
+
+- An 18+ selfie run and an 18+ ConnectID run (`connect_id_over_18`).
+- A failing or under-age run for each method, including whether under-age can be distinguished from a technical or fraud failure (gates whether a not-confirmed page can be built; design note, section "Open Questions / Risks").
+- 18+ paths are PROVISIONAL until an 18+ inquiry is inspected; `/vault` is not wired before then. The exact inspection step (`inspect` and `verifications` commands and what to look for) is in `docs/slice2a-persona-verification.md`, section "18+ paths are PROVISIONAL".
+- Government ID: a real 16+ run was observed (three `verification/government-id` entries from in-flow retries; the check `id_age_comparison` is undocumented publicly and showed `passed` with no metadata even on failed entries). Until its minimum age is configured and an under-age run is seen to fail, a government-ID completion yields no level. Details and remaining steps: `docs/slice2a-persona-verification.md`, section "Government-ID observation checklist".
 
 ## References
 
-- **Slice 2a Design Note:** `docs/slice2a-design-note.md` (Decisions 1, 2, 3)
-- **Earlier Persona Verification Review:** `docs/slice2a-persona-verification.md` (verification types structure)
-- **Persona Hosted Flow:** `https://docs.withpersona.com/hosted-flow.md`
-- **Persona Hosted Flow Parameters:** `https://docs.withpersona.com/hosted-flow-parameters.md`
-- **Persona Inquiries API (Retrieve):** `https://docs.withpersona.com/api-reference/inquiries/retrieve-an-inquiry.md`
-- **Persona API Authentication:** `https://docs.withpersona.com/api-quickstart-tutorial.md`
-- **Persona Webhooks/Events:** `https://docs.withpersona.com/events.md`
-
----
-
-**Document Status:** READY FOR IMPLEMENTATION  
-**Reviewed By:** persona-specialist  
-**Confidence Level:** High (all items verified against current public Persona documentation)
+- `docs/slice2a-design-note.md`; `docs/slice2a-persona-verification.md`; `docs/slice2a-auth0-dashboard-setup.md`
+- `https://docs.withpersona.com/hosted-flow-parameters.md`
+- `https://docs.withpersona.com/hosted-flow-redirecting-on-complete.md`
+- `https://docs.withpersona.com/hosted-flow-security.md`
+- `https://docs.withpersona.com/api-reference/inquiries/retrieve-an-inquiry.md`
+- `https://docs.withpersona.com/model-lifecycle.md`
+- `https://docs.withpersona.com/verification-checks.md`
+- `https://docs.withpersona.com/api-reference/verifications/selfie-verifications.md`

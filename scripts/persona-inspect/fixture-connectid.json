@@ -1,0 +1,34 @@
+{
+  "data": {
+    "id": "inq_SYNTHETICCONNECTID000001",
+    "type": "inquiry",
+    "attributes": {
+      "status": "completed",
+      "reference-id": null,
+      "created-at": "2026-10-02T01:00:00.000Z",
+      "completed-at": "2026-10-02T01:02:00.000Z",
+      "fields": {
+        "connect_id_over_16": { "type": "boolean", "value": true },
+        "birthdate": { "type": "date", "value": null }
+      }
+    },
+    "relationships": {
+      "inquiry-template": { "data": { "id": "itmpl_SYNTHETICCONNECTID", "type": "inquiry-template" } },
+      "verifications": { "data": [ { "id": "ver_SYNTHETICCONNECTID01", "type": "verification/digital-id-connect-id" } ] }
+    }
+  },
+  "included": [
+    {
+      "id": "ver_SYNTHETICCONNECTID01", "type": "verification/digital-id-connect-id",
+      "attributes": {
+        "status": "passed",
+        "created-at": "2026-10-02T01:00:10.000Z",
+        "submitted-at": "2026-10-02T01:01:00.000Z",
+        "completed-at": "2026-10-02T01:01:30.000Z",
+        "redacted-at": null,
+        "country-code": null,
+        "tags": ["SYNTHETIC-TAG"]
+      }
+    }
+  ]
+}

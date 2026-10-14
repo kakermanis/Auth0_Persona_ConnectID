@@ -1,5 +1,7 @@
 # **Product Requirements Definition (PRD): Kitsune Kollectables**
 
+**Owner:** human-authored (project author). **Scope:** original product requirements and target architecture. Where `docs/solutionArchitecture.md` states a different current design, that document governs; this PRD is not edited to match.
+
 ## **1. Executive Summary & Statutory Regulatory Matrix**
 
 Kitsune Kollectables is a high-performance Anime and Pokémon retail and community web application engineered to demonstrate how **Auth0 CIAM**, **Persona**, and **ConnectID** deliver end-to-end compliance with Australia's **Online Safety Act 2021 (Cth)** (OSA). The platform implements a 3-tier progressive access architecture to maximize e-commerce conversion while enforcing statutory age-gating, zero-PII data retention, and defense-in-depth authorization across web routes, backend REST APIs, and Agentic AI Model Context Protocol (MCP) tool calls.

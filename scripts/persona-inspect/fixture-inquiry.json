@@ -1,0 +1,59 @@
+{
+  "data": {
+    "id": "inq_SYNTHETIC0000000000000001",
+    "type": "inquiry",
+    "attributes": {
+      "status": "completed",
+      "reference-id": "auth0|SYNTHETICUSER0001",
+      "created-at": "2026-10-01T01:00:00.000Z",
+      "started-at": "2026-10-01T01:00:05.000Z",
+      "completed-at": "2026-10-01T01:02:00.000Z",
+      "previous-step-name": "verification_selfie",
+      "next-step-name": "success",
+      "fields": {
+        "name-first": { "type": "string", "value": "SYNTHETIC-FIRSTNAME" },
+        "name-last": { "type": "string", "value": "SYNTHETIC-LASTNAME" },
+        "birthdate": { "type": "date", "value": "1990-01-01" },
+        "address-street-1": { "type": "string", "value": "1 Synthetic Street" },
+        "email-address": { "type": "string", "value": "synthetic@example.invalid" },
+        "phone-number": { "type": "string", "value": "+61000000000" },
+        "connect-id-over-16": { "type": "boolean", "value": true },
+        "selfie-over-threshold": { "type": "boolean", "value": false }
+      }
+    },
+    "relationships": {
+      "inquiry-template": { "data": { "id": "itmpl_SYNTHETIC16PLUS", "type": "inquiry-template" } },
+      "verifications": { "data": [
+        { "id": "ver_SYNTHETICSELFIE0001", "type": "verification/selfie" },
+        { "id": "ver_SYNTHETICGOVID00001", "type": "verification/government-id" } ] }
+    }
+  },
+  "included": [
+    {
+      "id": "ver_SYNTHETICSELFIE0001", "type": "verification/selfie",
+      "attributes": {
+        "status": "passed",
+        "center-photo-url": "https://files.example.invalid/SECRET-PHOTO?access_token=SECRETTOKEN",
+        "video-url": "https://files.example.invalid/SECRET-VIDEO",
+        "photo-urls": [ { "filename": "selfie_SECRET.jpg", "url": "https://files.example.invalid/SECRET" } ],
+        "selfie-similarity-score-left": 0.91,
+        "checks": [
+          { "name": "selfie_liveness_detection", "status": "passed", "category": "biometrics", "reasons": [], "requirement": "required", "metadata": {} },
+          { "name": "selfie_age_comparison", "status": "not_applicable", "category": "fraud", "reasons": ["no_reference_birthdate"], "metadata": { "estimated-age-over-threshold": true, "estimated-age": 23 } }
+        ]
+      }
+    },
+    {
+      "id": "ver_SYNTHETICGOVID00001", "type": "verification/government-id",
+      "attributes": {
+        "status": "passed",
+        "name-first": "SYNTHETIC-FIRSTNAME",
+        "birthdate": "1990-01-01",
+        "document-number": "SYNTHETIC-DOCNUM-123",
+        "address-street-1": "1 Synthetic Street",
+        "front-photo-url": "https://files.example.invalid/SECRET-FRONT",
+        "checks": [ { "name": "government_id_age_comparison", "status": "passed", "category": "validity", "reasons": [], "requirement": "required", "metadata": {} } ]
+      }
+    }
+  ]
+}

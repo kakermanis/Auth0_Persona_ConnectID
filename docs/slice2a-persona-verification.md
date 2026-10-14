@@ -1,193 +1,135 @@
 # Slice 2a: Persona API Verification Review
 
-**Owner:** persona-specialist  
-**Scope:** Verified Persona API facts for Slice 2a's AMR mapping assumptions against current documentation  
-**Date:** 2026-09-16  
-**Status:** FINDINGS COMPLETE — Two Critical Corrections Required  
+**Owner:** `persona-specialist`. **Scope:** Method-to-level mapping, validation rule field paths and the remaining open Persona verification items for Slice 2a, plus how to run the read-only inspection scripts in `scripts/persona-inspect/`. Persona API facts are in `docs/slice2a-persona-flow-confirmation.md`; decisions are in `docs/slice2a-design-note.md` (sections "Verification model, stored record, and token contract" and "Persona configuration: per age threshold, config-only extension", and "Open Questions / Risks").  
+**Status:** Selfie and ConnectID paths on the 16+ template observed in the Sandbox (documentation checked 2026-10-14, API version 2026-09-29). The 18+ template, a failing or under-age run and government ID are unobserved; see "Open items".
 
 ---
 
-## Executive Summary
+## Design in one paragraph
 
-This document verifies the assumed AMR mappings in `docs/slice2a-design-note.md` (Decisions 1, 3, 4) against Persona's current API documentation at `docs.withpersona.com`. 
+Two Persona templates, one per age threshold (`PERSONA_TEMPLATE_ID_16PLUS`, `PERSONA_TEMPLATE_ID_18PLUS`); the 18+ template is a clone of the 16+ template with an added field `connect_id_over_18`. One template per threshold carries all methods (selfie, ConnectID, government ID; government ID has no observed age result and yields no level). The Action alone redirects out (passing `reference-id`), handles `/continue`, and fetches the inquiry server-side with its verifications. The level is computed only from that fetched inquiry, failing closed. URL parameters, including any `connect-id-over-16` style redirect parameter, are unsigned and never evidence. See the design note, section "Persona configuration: per age threshold, config-only extension", and `docs/slice2a-persona-flow-confirmation.md`.
 
-**Key Finding:** One assumption is CONFIRMED, one is UNCONFIRMED with important caveats, and one assumption about ConnectID's involvement requires immediate revision.
+## Method-to-level mapping
 
----
+| Verification type present in `included[]` | Level at the attempted threshold | Provenance claims (design note, section "Verification model, stored record, and token contract") |
+|---|---|---|
+| `verification/selfie` | `*_estimated` | `osa/amr ["facliv"]` |
+| `verification/digital-id-connect-id` | `*_verified` | `osa/ivm ["connectid"]` |
+| `verification/government-id` (observed; age check unconfigured) | yields no level until `id_age_comparison` is configured and an under-age run is seen to fail (see "Government-ID observation checklist"); then `*_verified` (provisional) | none yet; when observed `osa/amr []`, `osa/ivm ['phy']` (provisional) |
 
-## Assumption 1: Facial-Liveness-Only Inquiry → AMR `["facial_liveness"]`
+Any other or unrecognised verification type has no observed age result and yields no level. Each verification is evaluated on its own: a level is yielded only on an affirmative age result in a documented, observed place, and if several qualify the `*_verified` one wins. A government-ID verification, alone or alongside a selfie, has no observed age result so contributes nothing (a selfie alongside it can still qualify on its own) (design note, sections "3. Persona configuration: per age threshold, config-only extension" and "Acceptance Criteria", criterion G). The method is a provenance log and never a gate input. Method and age outcome are separate reads: the verification type gives the method, the age outcome is read from the location named for that method below.
 
-**Status:** PARTIALLY CONFIRMED — Requires correction to terminology
+## Validation rule field paths
 
-### What the Design Assumes
-Decision 3 assumes a "facial-liveness-only inquiry template" exists and produces an AMR value of `["facial_liveness"]`.
+All paths are on the response of `GET /inquiries/{id}?include=verifications` with `Key-Inflection: kebab`. Top-level attributes and relationships are kebab-case; inquiry field names and check names are snake_case.
 
-### What Persona's Actual API Contains
+Common to every method:
 
-**Verification Type:** Persona calls facial liveness checks **`verification/selfie`**, not `facial_liveness`. Per `https://docs.withpersona.com/verification-types.md`:
+| Rule | Path |
+|---|---|
+| Inquiry reached terminal success | `data.attributes.status` equals `completed` (only value observed so far) |
+| Inquiry belongs to this user | `data.attributes.reference-id` equals the Auth0 `user_id` (present only when supplied at inquiry creation, so the Action's redirect must pass it) |
+| Inquiry is for the attempted threshold | `data.relationships.inquiry-template.data.id` equals the configured template ID for that threshold |
+| Method | the `type` of the `included[]` objects whose ids appear in `data.relationships.verifications.data[]` |
 
-> "Selfie — `verification/selfie`... the user records a video of their face in real-time," and Persona checks liveness.
+Per method (age outcome):
 
-**Inquiry Response Structure:** When a user completes an inquiry, the API response (from `GET /api/v1/inquiries/{id}`) does NOT contain an `amr` field directly. Instead, per `https://docs.withpersona.com/api-reference/inquiries/retrieve-an-inquiry.md`:
+| Method | Verification | Age outcome path |
+|---|---|---|
+| Selfie | `verification/selfie` with `status` `passed` | the check named `selfie_age_threshold_comparison` in that verification's `attributes.checks[]` has `status` `passed` |
+| ConnectID | `verification/digital-id-connect-id` with `status` `passed` | `data.attributes.fields.connect_id_over_16` (16+ template) or `fields.connect_id_over_18` (18+ template) is boolean `true` |
 
-- The Inquiry object's `attributes` contains status, fields, timestamps, but **no authentication method indicators**.
-- The Inquiry object's **`relationships.verifications`** is a list of completed verification records, each with an `id` and **`type` field** (e.g., `verification/selfie`, `verification/government-id`).
-- To see verification details, you must include related objects: `?include=verifications`.
+Rules specific to what was observed:
 
-**Example Inquiry Response Structure (incomplete without includes):**
-```json
-{
-  "data": {
-    "id": "inq_abc123",
-    "type": "inquiry",
-    "attributes": {
-      "status": "completed",
-      "created-at": "...",
-      "completed-at": "..."
-    },
-    "relationships": {
-      "verifications": {
-        "data": [
-          { "id": "ver_123", "type": "verification/selfie" }
-        ]
-      }
-    }
-  }
-}
-```
+- Selfie: the verification status alone does not prove the age. `selfie_age_threshold_comparison` has requirement `not_required`, and a verification passed while another `not_required` check (`selfie_glasses_detection`) was failed. The Action must read the age check itself. The numeric field `fields.selfie_age_estimated` exists but is never persisted.
+- ConnectID: the `digital-id-connect-id` verification has no checks and no age attribute; the inquiry field is the only age outcome. The field is populated by the inquiry flow after completion. That a user cannot overwrite it is user-confirmed, not independently verified. The redirect-URL value is unsigned and never evidence.
+- Data that must never be persisted or logged: the raw selfie verification response contains biometric, photo and video URLs and similarity data (for example `left-photo-url`, `center-photo-url`, `right-photo-url`, `photo-urls`, `video-url`, `*-similarity-score*`, face coordinates). The Action reads only the fields named above. Do not log the raw response.
+- Anything missing, null, non-boolean where boolean is expected, or an unexpected type or status fails closed.
 
-### Implication for AMR Mapping
+## What was observed
 
-**CONFIRMED (with correction):** A facial-liveness-only inquiry does produce a verifiable record, but:
+Observed in the Sandbox with `inspect` and `shape` (outputs in `scripts/persona-inspect/inspectResult.txt` and `shapeResult.txt`) and two ConnectID `inspect` outputs:
 
-1. **Persona's API does not return an `amr` claim directly.** The Auth0 Post-Login Action must construct the AMR array *from* the inquiry's verification types.
-2. **The correct mapping is:** When `relationships.verifications[].type === "verification/selfie"`, the Post-Login Action should issue **`amr=["facial_liveness"]`** in the token. The string `"facial_liveness"` is a valid OIDC AMR value (per RFC 8176), but it comes from *your* implementation logic, not from Persona's API response.
-3. **Verification method is determinable:** By checking the `type` field in the verifications array, the Post-Login Action can reliably determine whether a selfie check was performed and construct the correct AMR array.
+- Selfie on the 16+ template: only `verification/selfie` is included, status `passed`; inquiry status `completed`; `reference-id` present (`auth0|...`, length 30) because it was supplied at creation; template appears under `inquiry-template`. `fields.connect_id_over_16` is null on this path.
+- ConnectID on the same 16+ template: only `verification/digital-id-connect-id`, status `passed`, with no checks and no age attribute; `fields.connect_id_over_16` is boolean `true`.
+- Fetching each verification individually (`GET /verifications/{id}`, the `verifications` command) was run on a real 16+ ConnectID inquiry and returned only the shared attributes (status, timestamps, country-code, redacted-at, tags): no checks, no age attribute, exactly as in `include=verifications`. The Action needs only ONE call, `GET /inquiries/{id}?include=verifications`; the ConnectID age outcome is the inquiry field `connect_id_over_16` (16+, observed) or `connect_id_over_18` (18+, unobserved).
+- One template per threshold carries all methods.
+- Inquiry status observed: `completed` only.
 
-**Recommendation:** Update Decision 3 to clarify that:
-- The Inquiry API relationship `relationships.verifications[].type` will contain `"verification/selfie"` for facial liveness checks
-- The Post-Login Action must read this field and map it to `amr=["facial_liveness"]` when constructing the token
-- This mapping is deterministic and audit-traceable
+## Open items
 
----
+Settled by observation (16+ template):
 
-## Assumption 2: ConnectID Mediation via Persona
+1. Method is discoverable: selfie and ConnectID appear as distinct `verification/*` types.
+2. The age outcome location per method (table above).
+3. ConnectID is visible in the API, and `connect_id_over_16` is an API inquiry field.
+4. `completed` is the terminal-success status for both observed paths.
 
-**Status:** UNCONFIRMED — Persona Does Not Natively Integrate with ConnectID
+Still open, to verify after the build (all UNOBSERVED):
 
-### What the Design Assumes
+- An 18+ selfie run, to confirm `selfie_age_threshold_comparison` reflects the 18 threshold.
+- An 18+ ConnectID run, to confirm `connect_id_over_18` is populated and `true`. An earlier 18+ ConnectID inquiry created before the field existed showed `connect_id_over_16` null and no `reference-id` because it was a direct test link, so it is not evidence.
+- A failing or under-age run, for each method. The expectation is that a non-qualifying user comes back `failed` or with the age check or field false; this is not observed. Until it is, under-age cannot be affirmatively distinguished from a technical or fraud failure, so the neutral message is used for every non-success (design note, "Open Questions / Risks").
+- A government-ID run. Such inquiries have no observed age result and yield no level until observed; see "Government-ID observation checklist".
+- Which `Persona-Version` to pin (the Action should pin the version the inspection output was captured under; docs: `https://docs.withpersona.com/versioning.md`).
 
-Decision 4 assumes:
-> "The Back-channel validation (ConnectID path): Similar to Persona — the Post-Login Action receives a callback from ConnectID (via Persona's webhook if Persona mediates ConnectID; confirm with `connectid-specialist`)"
+## 18+ paths are PROVISIONAL
 
-The phrase "if Persona mediates ConnectID" signals this was uncertain, but the overall framing implies Persona hosting both verification options (Persona + ConnectID) in a unified UI.
+The 18+ selfie and 18+ ConnectID (`connect_id_over_18`) paths are provisional until an 18+ inquiry has been inspected, and `/vault` must not be wired before then. When an 18+ inquiry exists, run from the repo root with a Sandbox key:
 
-### What Persona's Actual API Contains
+- `node scripts/persona-inspect/inspect.mjs inspect inq_xxx`
+- `node scripts/persona-inspect/inspect.mjs verifications inq_xxx`
 
-**ConnectID Search Result:** A comprehensive search of Persona's current documentation at `https://docs.withpersona.com` for any mentions of:
-- "ConnectID"
-- "Bank verification" 
-- "Australian Digital ID"
-- "Bank ID"
-- Third-party integrations beyond their built-in verification types
+Look for: the `verification/*` types present (selfie and/or `digital-id-connect-id`; any `government-id` has no observed age result); for selfie, the status of `selfie_age_threshold_comparison`; for ConnectID, the value of `fields.connect_id_over_18` (boolean `true`); `reference-id` equal to the Auth0 `user_id`; and the template id equal to the 18+ template.
 
-**Result:** ZERO mentions. ConnectID does not appear anywhere in:
-- Verification types (`verification/government-id`, `verification/selfie`, `verification/document`, `verification/phone-number`, database verification types)
-- Inquiry templates
-- Integration guides
-- Coverage maps
-- Database verifications
+## Government-ID observation checklist
 
-**Conclusion:** Persona does not natively integrate with or mediate ConnectID. ConnectID is not a built-in verification method within Persona's product.
+Observed (user's real Sandbox run, 16+ template): one inquiry with THREE `verification/government-id` entries (`failed`, `failed`, `passed`), the result of in-flow retries.
 
-### Implication for Design
+- Both failures were the REQUIRED check `id_electronic_replica_detection` (reason `replica_detected`).
+- No selfie verification is in this path: `id_selfie_comparison` was `not_applicable` (`no_selfie`).
+- Check `id_age_comparison` had status `passed`, reasons `-` and no metadata on ALL THREE verifications, including the two failed ones (category `user_action_required`, requirement `not_required`). It therefore reflects no threshold evidence yet.
+- `id_age_inconsistency_detection` was `not_applicable` (`disabled_by_check_config`).
+- The verification attributes include birthdate, name, address, document number and photo URLs. These are sensitive: never read, stored or logged. On the inquiry, `fields.birthdate` was populated while `connect_id_over_16` and `selfie_age_estimated` were null.
 
-**UNCONFIRMED — Major Assumption Violation:**
+Documentation: `id_age_comparison` is NOT documented in the public Persona docs. It was not found in https://docs.withpersona.com/llms.txt, https://docs.withpersona.com/2026-09-29/verification-checks.md or the OpenAPI spec; it appears only in the dashboard-only checks reference table. Persona's product page lists "minimum age requirements" as a configurable government-ID check; that this is `id_age_comparison` is plausible but UNCONFIRMED. The government-ID verification page (https://docs.withpersona.com/2026-09-29/api-reference/verifications/government-id-verifications.md) names no age check.
 
-Decision 4's framing assumes the Auth0 Post-Login Action can redirect users to a Persona-hosted UI showing two buttons: "Verify with Facial Estimation" (Persona) and "Verify with Bank ID" (ConnectID), with Persona mediating the ConnectID flow.
+Privacy principle (design note, section "3. Persona configuration: per age threshold, config-only extension"; `docs/solutionArchitecture.md`, Principle 10): the Action never reads or computes an actual age, date of birth or band, only Persona's yes/no. The ONLY admissible government-ID rule is therefore: the `verification/government-id` status is `passed` AND its check `id_age_comparison` is `passed`, and only after the user has configured that check's minimum age in the Persona dashboard (16 on the 16+ template, 18 on the 18+ template) and has observed an under-age government-ID run FAIL. Until then a government-ID completion yields no level (neutral message). Once admitted, the provisional mapping is `*_verified`, `osa/amr []`, `osa/ivm ['phy']`.
 
-**This is not how Persona works.** Persona only hosts Persona verification types; it does not host third-party identity providers like ConnectID.
+Still to do (names and types only; never print values), then run `inspect` and `verifications` (see "How to run the inspection"):
 
-**The actual integration path requires either:**
+1. Configure the minimum age on `id_age_comparison` in the dashboard and record where that setting lives.
+2. Run an under-age government-ID inquiry and confirm `id_age_comparison` fails with a reason and the verification fails.
+3. Confirm whether `id_age_comparison` is `required` or `not_required` once configured. A `not_required` check can fail while the verification passes (as seen for selfie), so the Action must read the check itself.
+4. Record the retry behaviour: multiple `verification/government-id` entries per inquiry, where a failed one never qualifies and never blocks a passed one. Confirm that a passed entry's own `id_age_comparison` must be `passed`.
+5. Confirm no age-related value is user-writable (prefill, API update, redirect return).
+6. Observe a selfie accompanying the ID (combined set): which verification types appear and where each age result sits.
 
-1. **Direct ConnectID Integration:** The Auth0 Post-Login Action redirects to a custom UI (not Persona's) that presents both Persona (via Persona's Hosted UI redirect) and ConnectID (via direct ConnectID connector) as equal options. The Post-Login Action handles callbacks from both separately.
+See the design note, sections "3. Persona configuration: per age threshold, config-only extension", "Acceptance Criteria" (criterion G) and "Open Questions / Risks" (item 8).
 
-2. **Sequential / Independent Flows:** Users are presented with a choice, then redirected to either Persona or ConnectID independently (not simultaneously hosted by Persona).
+## How to run the inspection
 
-**This is a critical design decision that must be confirmed with `connectid-specialist` before Slice 2a-ii implementation.**
+Read-only (GET only), zero dependencies, Node 18+. Output is an allowlist: status, masked IDs, timestamps, verification types and statuses, check name/status/category/requirement/reasons, and boolean age-ish values. Names, dates of birth, addresses, document numbers, media URLs and raw responses are never printed or written, and the key is never echoed. Commands (see the script header in `scripts/persona-inspect/inspect.mjs`):
 
----
+- `list [--template itmpl_xxx] [--status completed] [--limit n]`: recent inquiries, to pick examples.
+- `inspect <inq_id>`: status, masked template and `reference-id`, inquiry field names, age-related fields, and each included verification with its checks.
+- `shape <inq_id>`: the JSON path and type structure of the whole response, no values.
+- `verifications <inq_id>`: fetches the inquiry, then `GET /verifications/{id}` for each verification individually, printing the allowlisted summary and a values-free key-path listing per verification.
 
-## Findings: AMR Mapping for Both Paths
+Example, from the repo root (use a Sandbox key; prefix the line with a space if `HISTCONTROL=ignorespace` is set):
 
-### Facial-Liveness Path (Persona)
+`PERSONA_API_KEY=persona_sandbox_xxx node scripts/persona-inspect/inspect.mjs inspect inq_xxx`
 
-**AMR Value:** `["facial_liveness"]` ✓ CONFIRMED
+Optional env: `PERSONA_VERSION` (sent as `Persona-Version`; otherwise the key's configured version applies) and `PERSONA_BASE_URL` (default `https://api.withpersona.com/api/v1`). `Key-Inflection: kebab` is always sent. Offline check without a key: add `--fixture scripts/persona-inspect/fixture-inquiry.json` (or `fixture-connectid.json`, `fixture-list.json`). The fixtures are SYNTHETIC test data for the script only, not real API output. `fixture-connectid.json` mirrors the observed ConnectID shape (no checks, no age attribute on the verification, `connect_id_over_16` as an inquiry field); `fixture-inquiry.json` is a hand-built selfie-style example and its field and check values are not evidence of real API shape.
 
-**How to construct it:**
-1. Auth0 Post-Login Action redirects user to Persona's Hosted UI with a template ID (e.g., `template_id=...`)
-2. Persona returns an inquiry with `status: completed`
-3. Post-Login Action calls `GET /api/v1/inquiries/{inquiry_id}?include=verifications`
-4. Checks that `relationships.verifications[].type === "verification/selfie"`
-5. Issues token with `amr=["facial_liveness"]`
-
-**Source:** `https://docs.withpersona.com/verification-types.md` (confirms `verification/selfie` exists)
-
----
-
-### ConnectID Path
-
-**AMR Value:** `["connect_id","bank_id"]` — CANNOT CONFIRM
-
-**Why:** Persona does not natively mediate ConnectID. The design assumption is unverified.
-
-**What to do next:**
-1. **`connectid-specialist` must clarify:** Does ConnectID integrate directly with Auth0, or is there a Persona-managed ConnectID endpoint?
-2. **`auth0-specialist` must confirm:** What is the actual Post-Login Action flow for ConnectID callback handling if it's not mediated by Persona?
-3. **`solution-architect` must decide:** Does Slice 2a proceed with ConnectID at all if Persona doesn't mediate it (affecting the UI/UX story in Decision 4), or does it proceed with a different integration pattern?
-
-**Current State of Decision 4:** BLOCKED on ConnectID integration clarification. The design's assumption that Persona hosts both options is incorrect.
-
----
-
-## Corrections Required Before Slice 2a-ii Implementation
-
-### 1. Decision 3 (Persona's Role)
-**Action:** Clarify that:
-- Template selection still needed from Persona docs (not yet fetched; likely a `itmpl_*` ID for selfie-only inquiry)
-- Inquiry verification type will be `verification/selfie`
-- Post-Login Action must map `verification/selfie` → `amr=["facial_liveness"]`
-- Verification method is determinable from API response (not invented)
-
-### 2. Decision 4 (ConnectID's Role)
-**Action:** ESCALATE to `connectid-specialist` and `solution-architect`:
-- Persona does not host ConnectID
-- Current design assumption ("Persona-hosted selection UI showing two equal buttons") is unverified
-- Requires decision on actual integration pattern before proceeding
-
-### 3. Open Items Summary
-- **Persona template ID for facial-selfie inquiry:** Still TBD (likely `itmpl_*` ID from Persona's template configuration)
-- **ConnectID integration pattern:** TBD (direct Auth0 integration? separate hosted UI? Post-Login Action handling?)
-- **ConnectID's actual AMR values and format:** TBD (assumed `["connect_id","bank_id"]` but requires ConnectID docs confirmation)
-
----
+For the open runs above, report per method and template: the `verification/*` types, each verification's status, each check's name/status/requirement, the age field values, and the inquiry status. The output contains no PII. If the allowlist hides something needed, do not widen it to print values; ask `persona-specialist` for a targeted change.
 
 ## References
 
-- **Persona Verification Types:** `https://docs.withpersona.com/verification-types.md`
-- **Persona Inquiry API (Retrieve):** `https://docs.withpersona.com/api-reference/inquiries/retrieve-an-inquiry.md`
-- **Related Design Documents:**
-  - `docs/slice2a-design-note.md` (Decisions 1, 3, 4)
-  - `docs/slice2a-connectid-claim-review.md` (OSA compliance review)
-
----
-
-## Recommendation
-
-**Slice 2a-ii implementation should be gated on:**
-1. `persona-specialist` confirming the exact template ID for facial-liveness inquiry from Persona's template documentation
-2. `connectid-specialist` and `solution-architect` resolving the ConnectID integration pattern (since Persona does not mediate it)
-3. `auth0-specialist` confirming the Post-Login Action's callback handling for whichever ConnectID integration pattern is chosen
-
-Once these are resolved, the AMR mapping for both paths can be finalized and implemented.
-
+- `docs/slice2a-design-note.md`; `docs/slice2a-persona-flow-confirmation.md`
+- `scripts/persona-inspect/inspect.mjs`; `scripts/persona-inspect/inspectResult.txt`; `scripts/persona-inspect/shapeResult.txt`
+- `https://docs.withpersona.com/api-reference/inquiries/retrieve-an-inquiry.md`
+- `https://docs.withpersona.com/api-reference/verifications/selfie-verifications.md`
+- `https://docs.withpersona.com/verification-checks.md`
+- `https://docs.withpersona.com/model-lifecycle.md`
+- `https://docs.withpersona.com/2026-09-29/llms.txt`

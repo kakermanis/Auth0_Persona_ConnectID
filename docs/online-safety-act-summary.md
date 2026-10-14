@@ -1,5 +1,7 @@
 # Australian Online Safety Act 2021 (Cth): Handoff & Architecture Briefing
 
+**Owner:** `osa-compliance-specialist`. **Scope:** reference briefing on the Online Safety Act 2021 (Cth) and related frameworks for architecture sessions; a summary, not statute text. Acceptance criteria derived from it live in `docs/slice2a-design-note.md`.
+
 ## Executive Summary
 This document provides a comprehensive legal, regulatory, and technical briefing on the **Online Safety Act 2021 (Cth)** (OSA) and related frameworks managed by the Australian eSafety Commissioner. It is designed to be passed into software architecture and development sessions to guide the design of compliant identity management, age verification, and access control systems.
 

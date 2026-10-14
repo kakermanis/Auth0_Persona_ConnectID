@@ -97,40 +97,98 @@ This slice is intentionally lightweight, per explicit human direction: Slice 1a'
 
 **Goal:** Two steps — first, gate a single Lounge route behind 16+ verification; then build out the mock community board/groups/posting experience behind that gate.
 
-**Status:** In progress — design conversation starting.
+**Status:** In progress — 2a-i design signed (`solution-architect` for the technical shape; `osa-compliance-specialist` with the government-ID departure excluded, recorded as the user's knowing demo/PoC departure, 2026-10-14); 2a-ii in progress (pre-implementation gate cleared for the first build of the pure parts; remaining open items below).
+
+**Scope note:** The first implementation gates `/community` only (generic verified page); `/vault` stays as the existing placeholder this sub-slice, with 18+ present as configuration only. The social-feed mock UI is Slice 2b. All design detail and rationale (verification levels, token contract, step-up flow) live in [`docs/slice2a-design-note.md`](slice2a-design-note.md) and `docs/solutionArchitecture.md` (Principles 4, 8, 9); this plan does not restate them.
 
 ### Slice 2a-i — Design conversation (before implementation)
 
-**Status:** In progress.
+**Status:** Done at design level (2026-10-14). `solution-architect` has signed for the technical shape; `osa-compliance-specialist` has signed criteria A-G with the government-ID departure excluded (the user's knowing demo/PoC departure from s 63F(2)/(3), criterion F; not compliance-approved). The conditions each signature lists are open items tracked below, not blocked sign-offs. Implementation sign-off is separate once built.
 
-Slice 2a introduces real age-verification for the first time (ACR/AMR/scope contract, Persona/ConnectID integration). The compliance and protocol shape must be agreed before `storefront-engineer`, `testing-strategist`, and `deployment-manager` proceed to implementation, not retrofitted afterward.
+**Participants:** `solution-architect` (facilitates, final call), `oauth-oidc-jwt-specialist`, `auth0-specialist`, `osa-compliance-specialist`, `persona-specialist`, `connectid-specialist`.
 
-**Participants:** `solution-architect` (facilitates, reviews, final call), `oauth-oidc-jwt-specialist` (defines ACR/AMR/scope contract), `auth0-specialist` (implements per the design), `osa-compliance-specialist` (states s 63C/63D/63DB acceptance criteria), `persona-specialist` (hosted-UI options for 16+ verification), `connectid-specialist` (hosted-UI options for 16+ verification, s 63DB non-government-alternative compliance).
+**Output:** `docs/slice2a-design-note.md`.
 
-**Topics to be covered:** ACR/AMR/scope contract for 16+ verification; step-up flow shape and token refresh; Persona and ConnectID integration trade-offs and selection criteria; Post-Login Action implementation; s 63C/63D/63DB statutory compliance bridge; route guard implementation strategy.
+**Definition of Done (2a-i):**
+- [x] `solution-architect` re-sign-off recorded in the design note (re-confirmed under the method-agnostic pass rule)
+- [x] `osa-compliance-specialist` sign-off recorded against acceptance criteria A–G, government-ID departure excluded as the user's recorded departure (2026-10-14)
+- [x] User decision and rulings are recorded in the design note (`VAULT_MIN_LEVEL = 18plus_estimated`, fail closed if missing or invalid; government ID offered)
 
-**Output:** `docs/slice2a-design-note.md`, signed off by `solution-architect` and the human reviewer. Must include final compliance sign-off from `osa-compliance-specialist`.
+### Pre-implementation gate
 
-### Slice 2a-ii — Implementation (route gate only)
+**Status:** Cleared for the first build of the pure parts (Action modules, guard, pages); the first build accepts selfie and ConnectID evidence; the templates offer government ID, but a completed government-ID check yields no level until the `id_age_comparison` configuration and a failing under-age run are observed (design note, Decision 3 and criterion G). The built-in Persona connector is already removed from the PostLogin trigger. Items are described in the design note's [Open Questions / Risks](slice2a-design-note.md#open-questions--risks); this list names them and does not restate them.
 
-**Status:** Blocked until `docs/slice2a-design-note.md` exists and is reviewed.
+Both design sign-offs are given (see 2a-i above); `VAULT_MIN_LEVEL` is decided (`18plus_estimated`, fail closed). The following are open items, each listed once and referenced by the design note's headings:
 
-**Agents involved:**
-- `project-owner` — sequences this sub-slice (unblocked once design note exists)
-- `auth0-specialist` — builds the Post-Login Action redirect and back-channel check, per design note
-- `persona-specialist` + `connectid-specialist` — deliver hosted-UI per design note decisions
-- `storefront-engineer` — implements the `/lounge` route guard and middleware check
-- `testing-strategist` — test plan for the step-up flow
-- `deployment-manager` — updates environment config for Auth0 tenant + Persona/ConnectID secrets
+**Gate items remaining before Done:**
+1. **s 108 adequacy of selfie-only 18+ (Open Question 1):** accepted gap (`osa-compliance-specialist`, with the user); not a blocker.
+2. **ConnectID accreditation** under the Digital ID Act 2024 (Open Question 3; open fact; `connectid-specialist`, with `osa-compliance-specialist`).
+3. **Tenant tests** (Open Questions 5, 9, 10; `auth0-specialist`, user where dashboard access is needed): the list under the design note's Step-up flow decision ("Live-tenant verification items").
+4. **Action rework** to the design note (`auth0-specialist`); required before implementation approval.
+
+**Post-build verification tasks (`persona-specialist` with the user; not blockers for the first Action modules):** the design note's "Post-build verification tasks" and Open Questions 4, 6, 8; checklist in `docs/slice2a-persona-verification.md`:
+- **Government-ID `id_age_comparison` configuration and failing run (Open Question 8):** configure the minimum age on the Persona `id_age_comparison` check (16 on the 16+ template, 18 on the 18+ template) and observe an under-age government-ID run FAIL; only then can government ID be accepted (rule: verification passed AND `id_age_comparison` passed; see the design note's Open Questions / Risks and `docs/solutionArchitecture.md` Principle 10). Post-build, not a blocker for the first build; until then a government-ID completion yields no level and the page (i) notice stays (criterion G).
+- **18+ selfie and 18+ ConnectID inspections (Open Question 4):** must be done before `/vault` is wired (Slice 3).
+- **Failing/under-age run (Open Question 6):** gates whether page (ii) is built.
+- Recommended, non-blocking: Persona support query on how `connect_id_over_16`/`connect_id_over_18` is populated.
+
+`scripts/persona-inspect/` holds the read-only Persona inspection tooling, owned by `persona-specialist` (tracked below). The `returnTo` end-to-end item in the design note's Open Questions is tested during implementation.
+
+### Deferred / accepted gaps
+
+Recorded in the design note, not repeated here: no expiry or re-verification, no withdrawal-of-consent mechanism, token signature verification not implemented, Persona-side data destruction assumed (Acceptance Criteria F); the government-ID departure (criterion F, last bullet; criterion G); s 108 adequacy of selfie-only 18+ (gate item 1); s 63DB(2) activation (Decision 4) as a standing requirement that selfie is always offered. Production remediation items are for a later slice.
+
+### Slice 2a-ii — Implementation (`/community` route gate only, test-first)
+
+**Status:** In progress — the pure parts (Action modules, then website guard and pages) may start; tenant steps and integration checks follow. Final Done is held by the remaining gate items above.
+
+`testing-strategist` delivers `docs/slice2a-ii-test-plan.md` first (in progress); implementation tasks are written test-first against it.
+
+**Tasks and agents (in order):**
+1. **Tenant prerequisite (user-owned):** built-in Persona connector removed from the PostLogin trigger (done).
+2. **Action pure modules (`auth0-specialist`, with `persona-specialist` and `connectid-specialist` as needed),** at `auth0Tenant/actions/age-verification/` (`src`, `test`, and a bundle step producing the single file for Deploy CLI) per the design note's Persona configuration decision, in this order: levels/closure/mint; trigger classification; `validateInquiry` for selfie and ConnectID (a completed government-ID inquiry yields no level until `id_age_comparison` is configured and a failing run observed; fails closed as inconclusive); allowlist extractor.
+3. **Website (`storefront-engineer`):** guard configuration; level-parameterised guard (audience-less login, lazy per-audience token acquisition via MRRT, four-state guard; `/vault` minimum stays a config parameter `VAULT_MIN_LEVEL`, decided as `18plus_estimated`, fail closed if missing or invalid); pages (i)-(iii) (page (ii) `/age-check-not-confirmed` only if built per the design note's "Failure routing and page (ii) dependency" open question); generic verified `/community` page; `/vault` stays a placeholder; no website return route, Management API client, or Persona key; `.env.example` updated.
+4. **Tenant steps (user / `auth0-specialist` / `deployment-manager`):** status scopes on both APIs; Allow Offline Access and consent skip; client grants including the gated scopes; `refresh_token.policies` for both audiences; per-threshold template secrets plus the Persona API key. Documented in `docs/slice2a-auth0-dashboard-setup.md`. Secrets, scopes and MRRT inventory, Action bundling and Deploy CLI (`deployment-manager`).
+5. **Integration and manual checklist (`testing-strategist` gating; user and `auth0-specialist` executing):** tenant tests, end-to-end step-up and `returnTo`, per `docs/slice2a-ii-test-plan.md`.
+6. **Sign-off (`solution-architect` + `osa-compliance-specialist`):** joint sign-off on the implementation.
+- `project-owner` sequences and tracks.
 
 **Definition of Done (2a-ii):**
-- Unauthenticated/unverified user hitting `/lounge` is redirected to step-up verification
-- Verified user reaches `/lounge` with correct scopes on their token
-- `solution-architect` + `osa-compliance-specialist` jointly sign off compliance (design note review stage)
+- [ ] Remaining gate items cleared and recorded; design note updated to reflect outcomes
+- [x] Built-in Persona connector removed from the PostLogin trigger (user confirmed)
+- [ ] Action lives at `auth0Tenant/actions/age-verification/` (`src`, `test`, bundle step), deploys via Deploy CLI, and matches the design note
+- [ ] Tenant steps complete (status scopes, offline access, grants incl. gated scopes, `refresh_token.policies`, per-threshold secrets)
+- [ ] Login is audience-less; Community token is acquired lazily via MRRT; unauthenticated user hitting `/community` is sent through login
+- [ ] Guard renders the correct state per the design note: verified, page (i) interstitial (no auto-redirect), page (ii) `/age-check-not-confirmed` (only if built, per the design note's "Failure routing and page (ii) dependency" open question), page (iii) neutral failure; `/vault` remains a placeholder this sub-slice
+- [ ] Consent click starts step-up via `/auth/login` with the audience and gated scopes, and the user returns to `/community` (`returnTo`)
+- [ ] Verified user reaches the generic `/community` page with `osa/claims['16plus_estimated']` true on the Community audience token; unverified or missing claim is denied
+- [ ] Plain login and Tier 0 are never gated (criteria C)
+- [ ] Website holds no Persona key, return route, or Management API client
+- [ ] `docs/slice2a-ii-test-plan.md` satisfied and gated by `testing-strategist`
+- [ ] Document-propagation tracker below fully closed
+- [ ] `solution-architect` + `osa-compliance-specialist` jointly sign off the implementation (design-level sign-offs are given)
+- [ ] Government-ID `id_age_comparison` minimum age configured (16 / 18) and an under-age run observed to FAIL before government ID is accepted (post-build; not a blocker for the first build; page (i) notice stays until then)
+
+### Document-propagation tracker
+
+Each item stays open until the owning agent confirms the document reads correctly against the current design note (no appended changelogs).
+
+| Document / artifact | Owner | Status |
+|---|---|---|
+| `docs/slice2a-design-note.md` | `solution-architect` | Done (current); both design sign-offs recorded 2026-10-14 |
+| `docs/solutionArchitecture.md` | `solution-architect` | Done (current); read-through re-confirmed by `solution-architect` |
+| `docs/slice2a-auth0-dashboard-setup.md` | `auth0-specialist` | In progress (Action source rework outstanding) |
+| `docs/slice2a-persona-flow-confirmation.md`, `docs/slice2a-persona-verification.md` | `persona-specialist` | Done |
+| `docs/slice2a-connectid-claim-review.md` | `oauth-oidc-jwt-specialist` (with `osa-compliance-specialist` and `connectid-specialist`) | Done (content checked against the design note by `project-owner`) |
+| `docs/slice2a-ii-test-plan.md` | `testing-strategist` | Propagation checked (matches the design note; no page (iv) as current); document remains in progress as a test plan |
+| `docs/online-safety-act-summary.md` | `osa-compliance-specialist` | Confirmation pending against the design note's s 63DB and s 108 references |
+| `scripts/persona-inspect/` (tooling, not a doc) | `persona-specialist` | Present (untracked in git); confirm complete |
+| Storefront code comments, guards, `.env.example` | `storefront-engineer` | Blocked: user's go-ahead to start the website build |
+| Secrets, scopes and MRRT inventory | `deployment-manager` | Blocked: tenant steps and user's go-ahead |
 
 ### Slice 2b — Community content
 
-**Status:** Not started (blocked until Slice 2a-ii implementation is complete).
+**Status:** Not started (blocked until Slice 2a-ii implementation is complete). Builds the social-feed mock UI on top of the generic verified `/community` page.
 
 **Agents involved:**
 - `pokemon-anime-content-specialist` — supplies mock community content, confirms it's appropriately Tier 1
@@ -144,18 +202,18 @@ Slice 2a introduces real age-verification for the first time (ACR/AMR/scope cont
 
 ## Slice 3 — Tier 2: Collector's Vault
 
-**Goal:** Same two-step pattern as Slice 2, at the 18+ high-assurance level — first gate a single Vault route, then build out the R18+ mock content/experience. Also extend the token/scope contract to the MCP server so agentic tool calls enforce the same 18+ assurance.
+**Goal:** Same two-step pattern as Slice 2, at the 18+ threshold — first gate a single Vault route, then build out the R18+ mock content/experience. Also extend the token/scope contract to the MCP server so agentic tool calls enforce the same 18+ assurance.
 
 **Status:** Not started (blocked on Slice 2)
 
 ### Slice 3a — Route gate only
 
 **Agents involved:**
-- `project-owner`, `oauth-oidc-jwt-specialist` (defines the 18+ ACR/AMR/scope contract), `solution-architect`, `osa-compliance-specialist` (s 107/108 acceptance criteria), `auth0-specialist`, `persona-specialist`, `connectid-specialist` (high-assurance verification methods only), `storefront-engineer`, `testing-strategist`, `deployment-manager`
+- `project-owner`, `oauth-oidc-jwt-specialist` (defines the 18+ ACR/AMR/scope contract), `solution-architect`, `osa-compliance-specialist` (s 107/108 acceptance criteria), `auth0-specialist`, `persona-specialist`, `connectid-specialist`, `storefront-engineer`, `testing-strategist`, `deployment-manager`
 
 **Definition of Done (3a):**
-- Unverified user hitting `/vault` is redirected to high-assurance step-up
-- Verified user reaches `/vault` with `access:collectors_vault` scope
+- Unverified user hitting `/vault` is sent through the 18+ step-up (consent page first, per the Slice 2a design note)
+- Verified user reaches `/vault` with `access:collectors_vault` scope and the required `osa/claims` entry
 - `solution-architect` + `osa-compliance-specialist` sign off
 
 ### Slice 3b — Vault content
