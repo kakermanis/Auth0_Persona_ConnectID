@@ -176,7 +176,7 @@ Recorded in the design note, not repeated here: no expiry or re-verification, no
 1. **Docs updated to the redesigned hand-off — in progress:** `solution-architect` (design note, `docs/solutionArchitecture.md`), `auth0-specialist` (`docs/slice2a-auth0-dashboard-setup.md`), `persona-specialist` (Persona flow and verification docs), `testing-strategist` (`docs/slice2a-ii-test-plan.md`). Tracked in the propagation tracker below.
 2. **Action implementation, test-first (`auth0-specialist` with `testing-strategist`):** create-inquiry, transaction metadata, `canRedirect` guard, `auth0-verify` redirect, metadata-only `/continue` read, dead-code removal (including the debug `console.log`), golden fixture regeneration, and the mutation gate.
 3. **Live end-to-end confirmation of Persona's `auth0-verify` endpoint** with the user's Persona expert (`persona-specialist`, user).
-4. **Storefront follow-ups (`storefront-engineer`):** `/community` stays locked after verification because `getAccessToken` in a Server Component cannot persist the refreshed tokens (refresh via Route Handler or proxy; `storefront-engineer` to confirm against the nextjs-auth0 v4 docs), and the roughly 5 KB `__session` cookie.
+4. **Storefront follow-ups (`storefront-engineer`):** `/community` stays locked after verification because `getAccessToken` in a Server Component cannot persist the refreshed tokens; the refresh is persisted via `proxy.ts` on gated paths only, calling `getAccessToken(request, res, {audience, scope})`, with the page guard remaining the sole decider ([design note, Decision 2](slice2a-design-note.md)), and the roughly 5 KB `__session` cookie.
 5. **Tenant wiring of the Action into the Deploy CLI / `tenant.yaml` (`deployment-manager`, `auth0-specialist`).**
 
 `testing-strategist` delivers `docs/slice2a-ii-test-plan.md` (being updated for the redesign); implementation tasks are written test-first against it.
@@ -195,7 +195,7 @@ Recorded in the design note, not repeated here: no expiry or re-verification, no
 - [x] Built-in Persona connector removed from the PostLogin trigger (user confirmed)
 - [ ] Action lives at `auth0Tenant/actions/age-verification/` (one file, `age-verification.js`, with `test/`), is reworked to the design note's redesigned hand-off with its test-first suite, regenerated golden fixture and mutation gate passing (`solution-architect` re-review pending), and deploys via Deploy CLI (wiring not done)
 - [ ] Persona's `auth0-verify` endpoint confirmed live end to end with the user's Persona expert
-- [ ] `/community` stays unlocked after verification (refreshed tokens persisted via Route Handler or proxy; `__session` cookie size resolved)
+- [ ] `/community` stays unlocked after verification (refreshed tokens persisted via `proxy.ts` on gated paths per the design note, Decision 2; `__session` cookie size resolved)
 - [ ] Tenant steps complete (status scopes, offline access, grants incl. gated scopes, `refresh_token.policies`, per-threshold secrets)
 - [ ] Login is audience-less; Community token is acquired lazily via MRRT; unauthenticated user hitting `/community` is sent through login
 - [ ] Guard renders the correct state per the design note: verified, page (i) interstitial (no auto-redirect), page (ii) `/age-check-not-confirmed` (only if built, per the design note's "Failure routing and page (ii) dependency" open question), page (iii) neutral failure; `/vault` remains a placeholder this sub-slice

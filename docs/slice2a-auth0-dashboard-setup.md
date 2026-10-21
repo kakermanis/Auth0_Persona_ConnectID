@@ -134,7 +134,7 @@ Template IDs are not sensitive; they are secrets only because Actions have no ot
 For the Action's redirect and `/continue` return:
 
 1. No Persona redirect-URI or allowed-domain configuration is part of the flow; nothing to add in the Persona dashboard for the return trip.
-2. The Action creates the inquiry through the Persona API (template ID for the threshold, `reference-id` = Auth0 `user_id`; mandatory, because the reference-id exists on an inquiry only if supplied at creation and `validateInquiry` rejects an inquiry without it). It stores the inquiry ID in transaction metadata, then calls `api.redirect.sendUserTo` to `https://inquiry.withpersona.com/integrations/auth0-verify` with query params `inquiry-id` and `auth0-domain` (= `event.request.hostname`). Persona's endpoint returns the user to `https://<domain>/continue` with Auth0's `state`. The redirect is guarded by `api.redirect.canRedirect()`; the create call has a timeout and fails closed. Parameter names are hyphenated; wire detail in `docs/slice2a-persona-flow-confirmation.md`.
+2. The Action creates the inquiry through the Persona API (template ID for the threshold, `reference-id` = Auth0 `user_id`; mandatory, because the reference-id exists on an inquiry only if supplied at creation and `validateInquiry` rejects an inquiry without it). It stores the inquiry ID in transaction metadata, then calls `api.redirect.sendUserTo` to `https://withpersona.com/integrations/auth0-verify` with query params `inquiry-id` and `auth0-domain` (= `event.request.hostname`). Persona's endpoint returns the user to `https://<domain>/continue` with Auth0's `state`. The redirect is guarded by `api.redirect.canRedirect()`; the create call has a timeout and fails closed. Parameter names are hyphenated; wire detail in `docs/slice2a-persona-flow-confirmation.md`.
 3. Confirm both templates are in the environment matching the API key, and that both offer selfie, government ID and ConnectID (the 18+ template being the 16+ clone plus `connect_id_over_18`; see Prerequisites).
 4. How the Action decides pass or fail is defined by the `validateInquiry` rules and verification-set table in design note Decision 3 ("Level computation"), not restated here. How a government-ID verification is treated is set by the same per-verification rule in the design note (Decision 3, criterion G); no government-ID step is removed from the templates. Remaining Persona-side open items (design note Open Questions 4, 6, 7, 8) are resolved by the user's read-only inspection via `scripts/persona-inspect/`.
 5. Follow-up (not a commit blocker): the government-ID age check (`id_age_comparison`) must have its minimum age configured on the templates (16 on the 16+ template, 18 on the 18+ template) before government ID can be accepted, and an under-age government-ID run should be generated to see it fail. Checklist: `docs/slice2a-persona-verification.md`.
@@ -147,7 +147,7 @@ Behaviour is defined by the design note, not restated here: the mint rule and cl
 
 - The mint-only branch (no gated scope requested, or level already held, or `protocol === 'oauth2-refresh-token'`) is evaluated ahead of the gated branch in `onExecutePostLogin`.
 - The redirect is guarded by the protocol check and `api.redirect.canRedirect()`; the audience comes from `event.resource_server.identifier`; failure to derive audience or required level fails closed.
-- The inquiry is created via the Persona API with a timeout (fails closed on error or timeout), `reference-id` = Auth0 `user_id`; the inquiry ID is stored in transaction metadata and the redirect target is `https://inquiry.withpersona.com/integrations/auth0-verify?inquiry-id=...&auth0-domain=...`.
+- The inquiry is created via the Persona API with a timeout (fails closed on error or timeout), `reference-id` = Auth0 `user_id`; the inquiry ID is stored in transaction metadata and the redirect target is `https://withpersona.com/integrations/auth0-verify?inquiry-id=...&auth0-domain=...`.
 - A gated scope not earned is removed with `api.transaction.removeTargetScope(scope)` (confirmed: updates `target_scopes` in real time, [reference](https://auth0.com/docs/actions/reference/post-login/post-login-api-object#api-transaction-removetargetscope-scope)); `api.accessToken.removeScope` is a fallback only; `addScope`/`addTargetScope` is never used.
 - One mint function computes all claims and is called by both the "already held" and "just verified" paths. Claims go on the access token only, under the `https://claims.kitsunekollective.demo/osa/` namespace; literal `acr`/`amr` are never set.
 - The whole `app_metadata.osa` object is built from a local variable and written once with `api.user.setAppMetadata`.
@@ -159,22 +159,21 @@ Illustrative only (not production code; shows ordering and the two API calls):
 
 ```javascript
 // ILLUSTRATIVE - the real code lives in auth0Tenant/actions/age-verification/age-verification.js
-// (shows ordering only; persona calls are placeholders)
+// (shows ordering only)
 exports.onExecutePostLogin = async (event, api) => {
-  const ctx = resolveRequest(event);              // audience -> threshold, gated scopes; fail closed
-  const held = readHeldClosure(event.user.app_metadata);
-  const needsRedirect =
-    ctx.requestedGated &&
-    event.transaction.protocol !== 'oauth2-refresh-token' &&
-    !held[ctx.requiredLevel];
-  if (!needsRedirect) {                           // mint-only branch FIRST
-    mintClaims(api, event, held);                 // single mint function
-    if (ctx.requestedGated && !held[ctx.requiredLevel]) ctx.gatedScopes.forEach(s => api.transaction.removeTargetScope(s));
+  // audience -> threshold, held closure, required level; any failure to derive them fails closed
+  const mintOnly = held || !requiredLevel || !wantsGated ||
+    event.transaction.protocol === 'oauth2-refresh-token' || !api.redirect.canRedirect();
+  if (mintOnly) {                                       // mint-only branch FIRST
+    removeScopes(api, gatedToRemove(threshold, requested, !held));
+    setClaims(api, osa, ctx);                           // single mint function
     return;
   }
-  if (!api.redirect.canRedirect()) return failClosed(api, ctx);
-  const inquiryId = await createInquiry(event, ctx); // timeout, fails closed
-  api.redirect.sendUserTo(personaAuth0VerifyUrl(event, inquiryId)); // gated branch
+  const inquiryId = await createInquiry(event, threshold); // POST, timeout, null on any failure
+  if (!inquiryId) { /* withhold gated scopes, mint all-false claims, return */ }
+  api.transaction.setMetadata('persona_inquiry_id', inquiryId);
+  api.redirect.sendUserTo('https://withpersona.com/integrations/auth0-verify',
+    { query: { 'inquiry-id': inquiryId, 'auth0-domain': event.request.hostname } });
 };
 ```
 

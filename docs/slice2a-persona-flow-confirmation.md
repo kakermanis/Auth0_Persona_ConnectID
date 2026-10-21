@@ -23,14 +23,12 @@ Create: `POST https://api.withpersona.com/api/v1/inquiries`, same auth and versi
 
 Hand-off: the Action calls `api.redirect.sendUserTo` to
 
-`https://inquiry.withpersona.com/integrations/auth0-verify?inquiry-id=<id>&auth0-domain=<tenant host>`
+`https://withpersona.com/integrations/auth0-verify?inquiry-id=<id>&auth0-domain=<tenant host>`
 
-This endpoint and its parameters were supplied by a Persona technical expert and are not in Persona's public docs. It recovers Auth0's state and returns the user to the tenant's `/continue`. Auth0 state handling is the Action's concern (design note, section "Step-up flow: Action-orchestrated, website decides from token claims").
+This endpoint and its parameters were supplied by a Persona technical expert and are not in Persona's public docs. The endpoint is confirmed working live, end to end, for the 16+ ConnectID path on the demo tenant (redirect, verification, return to `/continue`, `app_metadata` written). The host is `withpersona.com`, not `inquiry.withpersona.com` (the latter redirects to Persona's home page). It recovers Auth0's state and returns the user to the tenant's `/continue`. Auth0 state handling is the Action's concern (design note, section "Step-up flow: Action-orchestrated, website decides from token claims").
 
-To confirm live:
+Still to confirm live:
 
-- It recovers Auth0's state and returns to `/continue`.
-- It works with a fresh API-created inquiry and no session token.
 - Custom-domain handling for `auth0-domain`.
 - Sandbox vs Production behaviour.
 
