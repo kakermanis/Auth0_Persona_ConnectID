@@ -19,7 +19,7 @@ The storefront login is audience-less (`openid profile email offline_access`); b
 | Audience (API identifier) | Threshold | Status scope (non-gated) | Gated scopes |
 |---|---|---|---|
 | `https://api.kitsunekollective.demo/community-lounge` | `16plus` | `status:community_lounge` | `read:community_lounge`, `write:community_lounge` |
-| `https://api.kitsunekollective.demo/collectors-vault` | `18plus` | `status:collectors_vault` | `access:collectors_vault` |
+| `https://api.kitsunekollective.demo/vault` | `18plus` | `status:collectors_vault` | `access:collectors_vault` |
 
 Required level per gated audience (the level the Action's decision table checks; closure per design note Decision 1 means a stronger holder also satisfies it): Community requires `16plus_estimated`; Vault requires `18plus_estimated` (`VAULT_MIN_LEVEL = 18plus_estimated`, user decision), so a holder of either `18plus_estimated` or `18plus_verified` is granted `access:collectors_vault` with no Persona redirect, and no stronger-method step is configured.
 
@@ -79,6 +79,14 @@ The storefront login requests `openid profile email offline_access` with no `aud
 
 Both audience tokens are acquired through a refresh exchange, so both audiences, each with its status and gated scopes, must be listed in the application's refresh token policies. Policy scopes must be equal to or narrower than the scopes defined on the API, and the audience must match an existing API or the exchange silently ignores the entry ([Configure applications for MRRT](https://auth0.com/docs/secure/tokens/refresh-tokens/multi-resource-refresh-token/configure-and-implement-multi-resource-refresh-token#configure-applications-for-mrrt)).
 
+Check first (read-only):
+
+```
+auth0 api get "clients/{client_id}" -q "fields=name,refresh_token" -q "include_fields=true"
+```
+
+If `refresh_token.policies` already lists both audiences below with the status and gated scopes shown, no PATCH is needed. Only if the policies are absent or wrong, apply the PATCH. The Auth0 docs describe configuring policies through the Management API ([Configure and implement MRRT](https://auth0.com/docs/secure/tokens/refresh-tokens/multi-resource-refresh-token/configure-and-implement-multi-resource-refresh-token)) and do not mention a Dashboard control, yet in this tenant the Dashboard wrote them.
+
 Management API (confirmed form), `PATCH /api/v2/clients/{clientId}`:
 
 ```json
@@ -87,7 +95,7 @@ Management API (confirmed form), `PATCH /api/v2/clients/{clientId}`:
     "policies": [
       { "audience": "https://api.kitsunekollective.demo/community-lounge",
         "scope": ["status:community_lounge", "read:community_lounge", "write:community_lounge"] },
-      { "audience": "https://api.kitsunekollective.demo/collectors-vault",
+      { "audience": "https://api.kitsunekollective.demo/vault",
         "scope": ["status:collectors_vault", "access:collectors_vault"] }
     ]
   }
@@ -97,7 +105,7 @@ Management API (confirmed form), `PATCH /api/v2/clients/{clientId}`:
 Notes:
 
 - Send the existing `refresh_token` settings (`rotation_type`, `expiration_type`, lifetimes) in the same PATCH if you are not sure PATCH merges the object; whether a partial `refresh_token` object preserves other fields is **unverified**. GET the client first and carry its values.
-- The Dashboard has a **Multi-Resource Refresh Token > Edit Configuration** section on the application page (shown in Auth0's My Account API docs). Whether it lists custom APIs is **unverified**; use the Management API.
+- The Dashboard has a **Multi-Resource Refresh Token > Edit Configuration** section on the application page (shown in Auth0's My Account API docs). In this tenant it wrote the policies for both audiences; otherwise use the Management API.
 - Management API itself cannot be a policy audience (documented limitation).
 - **Deploy CLI support for `refresh_token.policies` is unverified.** Do not rely on `tenant.yaml` carrying it until tested (checklist item 12); treat the Management API call as the source of truth.
 - An audience missing from the policies silently falls back; test explicitly (checklist item 9).
@@ -111,8 +119,11 @@ The Action is created in Step 7; add these secrets in its **Secrets** panel (Act
 | `PERSONA_API_KEY` | Persona API key (sandbox or production; matches the template environment) |
 | `PERSONA_TEMPLATE_ID_16PLUS` | `itmpl_...` for the 16+ inquiry template |
 | `PERSONA_TEMPLATE_ID_18PLUS` | `itmpl_...` for the 18+ inquiry template |
+| `VAULT_MIN_LEVEL` | REQUIRED, no default: `18plus_estimated`. Minimum level for the Vault gate (design note Decision 1, "Consumer check"). Allowed: `16plus_estimated`, `18plus_estimated`, `16plus_verified`, `18plus_verified` (the four level names). If missing, empty or unrecognised the Vault gate fails closed: gated Vault scopes withheld, claims minted all-false, no Persona redirect. Community is unaffected. |
 
 No domain secret is needed: the `/continue` return URL host comes from `event.request.hostname` (documented in the [Post-Login event object](https://auth0.com/docs/actions/reference/post-login/post-login-event-object); the hostname used for the authentication flow, so it also follows a custom domain; marked optional in the docs, so the Action fails closed if absent).
+
+The website has its own `VAULT_MIN_LEVEL` env var (`storefront/.env.example`). It must hold the same value as the Action secret; drift in either direction fails closed.
 
 Template IDs are not sensitive; they are secrets only because Actions have no other configuration mechanism. Auth0 never shows a saved secret value again; replace to change. Adding another threshold later is one new secret plus one `THRESHOLDS` entry, no code-path change.
 
@@ -130,9 +141,7 @@ Without the allowed-domain approval Persona rejects the redirect back to Auth0.
 
 ## Step 8: Deploy and bind the Action
 
-**Action source: not in this document.** The Action is one threshold-parameterized Action, built from the module layout in design note Decision 3:
-
-`auth0Tenant/actions/age-verification/src/{config,levels,trigger,persona,handler}.js`, tests in `auth0Tenant/actions/age-verification/test/*.test.js`, bundled to a single file for Deploy CLI (Actions are single-file bundles).
+**Action source:** `auth0Tenant/actions/age-verification/age-verification.js`, a single CommonJS file exporting `onExecutePostLogin` and `onContinuePostLogin`, with no npm dependencies (so no `dependencies` entry is needed). It reads `event.secrets` (`PERSONA_TEMPLATE_ID_16PLUS`, `PERSONA_TEMPLATE_ID_18PLUS`, `PERSONA_API_KEY`, `VAULT_MIN_LEVEL`) and `event.request.hostname`. Tests are in `auth0Tenant/actions/age-verification/test/`. Run them with `cd auth0Tenant/actions/age-verification && npm test` (the lint step reports SKIPPED because no linter is installed; then a load/ReferenceError smoke, the node:test suite and the mutation script).
 
 Behaviour to implement is defined by the design note, not restated here: the mint rule and claim table (Decision 1), the Trigger rule and decision table (Decision 2), the `verifications[]` and `last_attempts` shapes (Decision 1), and validation criteria A (Acceptance Criteria). Properties the final code must show, checkable on review:
 
@@ -148,7 +157,7 @@ Behaviour to implement is defined by the design note, not restated here: the min
 Illustrative only (not production code; shows ordering and the two API calls):
 
 ```javascript
-// ILLUSTRATIVE - the real code lives in auth0Tenant/actions/age-verification/src
+// ILLUSTRATIVE - the real code lives in auth0Tenant/actions/age-verification/age-verification.js
 exports.onExecutePostLogin = async (event, api) => {
   const ctx = resolveRequest(event);              // audience -> threshold, gated scopes; fail closed
   const held = readHeldClosure(event.user.app_metadata);
@@ -167,7 +176,8 @@ exports.onExecutePostLogin = async (event, api) => {
 
 Deploy and bind:
 
-1. Once the bundled file exists: **Actions > Library > Build Custom** (trigger **Login / Post Login**), or `a0deploy import` (prefer `--dry-run` first against the confirmed tenant). Add the Step 6 secrets, then **Deploy**.
+1. Dashboard: **Actions > Library > Build Custom** (trigger **Login / Post Login**), paste the content of `age-verification.js` as the Action code, add the Step 6 secrets, then **Deploy**.
+   Deploy CLI: wiring the Action into `auth0Tenant/` is a TODO. The Deploy CLI takes an Action as a code file referenced from `tenant.yaml` ([Deploy CLI](https://auth0.com/docs/deploy-monitor/deploy-cli-tool)); the documented examples show `actions:` entries with `name`, `code:` (a file path) and `supported_triggers` (`id: post-login`, `version: v3`). Not confirmed from the docs: the exact `tenant.yaml` shape for `runtime`, `secrets` and `deployed: true` on a plain Action (the pages found show `secrets` only under Action Modules, and `runtime`/`deployed` only as Management API fields). The Management API accepts the source in its `code` field ([Create an Action](https://auth0.com/docs/api/management/v2/actions/post-action)). Prefer `a0deploy import --dry-run` first against the confirmed tenant.
 2. **Actions > Triggers/Flows > Login**: drag the deployed Action into the flow and **Apply**. Only one age-verification Action must be bound (Step 0).
 
 ---
@@ -198,6 +208,8 @@ You run these. Every item is **unverified** until you run it and record the resu
 | 18 | No claim leakage across audiences | A Community token does not satisfy Vault and vice versa | unverified |
 | 19 | Vault gate with `18plus_estimated` and with `18plus_verified` holders (refresh and interactive) | Both granted `access:collectors_vault`, no redirect; a `16plus`-only holder is redirected to the 18+ template | unverified |
 | 20 | Persona redirect carries `reference-id` = Auth0 `user_id` | The redirect URL carries it and the completed inquiry in Persona shows it; `validateInquiry` accepts the inquiry | unverified |
+| 21 | `VAULT_MIN_LEVEL` secret behaviour | With it unset the Vault scope is withheld and no Persona redirect occurs; with `18plus_estimated` an unverified user requesting the Vault scope is redirected to Persona | unverified |
+| 22 | `getAccessToken` during Server Component render | Persists the refreshed token set (otherwise every render refreshes, and with refresh-token rotation a rotated token can be lost); verify a verified user is not shown the interstitial after a refresh | unverified |
 
 ## Troubleshooting
 
