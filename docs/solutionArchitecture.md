@@ -151,6 +151,12 @@ The service exists to preserve privacy: it answers only "is this user over 16/18
 
 *Decided in: [`slice2a-design-note.md` § Decisions → 3](slice2a-design-note.md#3-persona-configuration-per-age-threshold-config-only-extension).*
 
+### 11. Informational views never decide and never cause token side effects
+
+Any UI that displays identity or token facts (the Identity Inspector) is informational only: it is fed by a session-gated BFF route returning a server-side allowlist projection (no token strings, refresh or ID tokens, `sub`, email, provider inquiry or template IDs, or anything age-related), reads only tokens already cached in the session (never calls `getAccessToken`, so it cannot start a refresh exchange, run the Action, or grow the session cookie), sends `no-store`, and returns a bare `401` when unauthenticated. Page guards remain the only deciders (Principle 9).
+
+*Decided in: [`slice2a-design-note.md` § Decisions → 8](slice2a-design-note.md#8-identity-inspector-informational-cached-only-server-projected-token-view).*
+
 ## Status by Component
 
 | Component | Status | Slice |
@@ -189,3 +195,4 @@ See `docs/buildPlan.md` for authoritative slice sequencing and definitions of do
 - 2026-10-14 — Slice 2a revision: four levels (estimated/verified at both thresholds, derived from verification type) forming a two-axis hierarchy (`osa/claims` is the union of closures, provenance claims use a total precedence); new ACR `part9:18plus:estimated`; login is audience-less and both audience tokens are acquired lazily via MRRT (non-gated status scope plus gated scopes), so the Action grants or withholds the gated scope for returning users with no consent page or Persona redirect; redirect only when a gated scope is requested on an interactive login for a level not held; scope withholding via `api.transaction.removeTargetScope`; Action is one tested-and-deployed file, `age-verification.js`, with no build step; `/vault` minimum set to `18plus_estimated` (config parameter; `18plus_verified` satisfies it by closure); s 108 adequacy of selfie-only for 18+ remains open. (Slice 2a; reasoning in [`slice2a-design-note.md`](slice2a-design-note.md))
 - 2026-10-14 — Privacy principle (Principle 10): only a provider-produced yes/no age answer is ever consumed; no actual age, date of birth or age band is read, derived, stored or logged, even transiently. Age computed from a government-ID birthdate rejected. (Slice 2a; reasoning in [`slice2a-design-note.md`](slice2a-design-note.md))
 - 2026-10-21 — Persona hand-off: the Post-Login Action creates the Persona inquiry itself, stores its ID in Auth0 transaction metadata, and redirects to Persona's Auth0-specific endpoint, which resumes Auth0 at `/continue`; the inquiry ID is trusted only from transaction metadata. The endpoint comes from a Persona technical expert, not Persona's public docs; live confirmation pending. (Slice 2a; detail in [`slice2a-design-note.md`](slice2a-design-note.md#2-step-up-flow-action-orchestrated-website-decides-from-token-claims))
+- 2026-10-21 — Identity Inspector shows real token facts via a non-dev, session-gated, cached-only `GET /api/identity` with a server-side allowlist projection; it never calls `getAccessToken` and never decides; the dev token-claims route is removed (Principle 11). (Slice 2a; detail in [`slice2a-design-note.md`](slice2a-design-note.md#8-identity-inspector-informational-cached-only-server-projected-token-view))

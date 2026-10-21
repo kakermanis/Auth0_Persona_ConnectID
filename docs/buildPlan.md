@@ -18,7 +18,7 @@ Issues and gaps encountered during implementation, intentionally deferred or not
   - *Status:* Not yet investigated. Deferred for later debugging and fix.
 
 - **`IdentityInspector` shows the old three-level mock** (Slice 2a-ii)
-  - *Status:* Contradicts the four-level design; presentational only. Deferred.
+  - *Status:* Being replaced by the real-token-data inspector (Slice 2a-ii, Website task 3).
 
 - **`/vault` placeholder text says "18+ verified"** (Slice 2a-ii)
   - *Status:* `osa-compliance-specialist` wants "18+" when `/vault` is wired (Slice 3). Deferred.
@@ -129,7 +129,7 @@ This slice is intentionally lightweight, per explicit human direction: Slice 1a'
 
 **Status:** In progress — 2a-i design signed (`solution-architect` for the technical shape; `osa-compliance-specialist` with the government-ID departure excluded, recorded as the user's knowing demo/PoC departure, 2026-10-14); 2a-ii in progress (pre-implementation gate cleared for the first build; remaining open items below).
 
-**Scope note:** The first implementation gates `/community` only (generic verified page); `/vault` stays as the existing placeholder this sub-slice, with 18+ present as configuration only. The social-feed mock UI is Slice 2b. All design detail and rationale (verification levels, token contract, step-up flow) live in [`docs/slice2a-design-note.md`](slice2a-design-note.md) and `docs/solutionArchitecture.md` (Principles 4, 8, 9); this plan does not restate them.
+**Scope note:** The implementation gates `/community` (generic verified page) and `/vault` (same guard, 18+ minimum from `VAULT_MIN_LEVEL`; commit 7f5db4c); the `/vault` content stays a placeholder. The social-feed mock UI is Slice 2b. All design detail and rationale (verification levels, token contract, step-up flow) live in [`docs/slice2a-design-note.md`](slice2a-design-note.md) and `docs/solutionArchitecture.md` (Principles 4, 8, 9); this plan does not restate them.
 
 ### Slice 2a-i — Design conversation (before implementation)
 
@@ -177,6 +177,8 @@ Recorded in the design note, not repeated here: no expiry or re-verification, no
 2. **Action implementation, test-first (`auth0-specialist` with `testing-strategist`):** create-inquiry, transaction metadata, `canRedirect` guard, `auth0-verify` redirect, metadata-only `/continue` read, dead-code removal (including the debug `console.log`), golden fixture regeneration, and the mutation gate.
 3. **Live end-to-end confirmation of Persona's `auth0-verify` endpoint** with the user's Persona expert (`persona-specialist`, user).
 4. **Storefront follow-ups (`storefront-engineer`):** `/community` stays locked after verification because `getAccessToken` in a Server Component cannot persist the refreshed tokens; the refresh is persisted via `proxy.ts` on gated paths only, calling `getAccessToken(request, res, {audience, scope})`, with the page guard remaining the sole decider ([design note, Decision 2](slice2a-design-note.md)), and the roughly 5 KB `__session` cookie.
+   - **Identity Inspector (`storefront-engineer`, test-first, in progress):** real-token-data inspector via a session-gated, cached-only `GET /api/identity`, per [design note Decision 8](slice2a-design-note.md) and `docs/solutionArchitecture.md` Principle 11. Removes the temporary dev route `/api/dev/token-claims`. Sign-offs pending: `oauth-oidc-jwt-specialist`, `osa-compliance-specialist`.
+   - **Remaining for a live 18+ run of `/vault` (gating itself is done, commit 7f5db4c):** confirm the 18+ Persona template threshold (`persona-specialist`, user); observe an 18+ inquiry (`persona-specialist`, user); Part 9 (s 108) interstitial copy (`osa-compliance-specialist`).
 5. **Tenant wiring of the Action into the Deploy CLI / `tenant.yaml` (`deployment-manager`, `auth0-specialist`).**
 
 `testing-strategist` delivers `docs/slice2a-ii-test-plan.md` (being updated for the redesign); implementation tasks are written test-first against it.
@@ -184,7 +186,7 @@ Recorded in the design note, not repeated here: no expiry or re-verification, no
 **Tasks and agents (in order):**
 1. **Tenant prerequisite (user-owned):** built-in Persona connector removed from the PostLogin trigger (done).
 2. **Action — rework to the redesigned hand-off (`auth0-specialist` with `testing-strategist`; `persona-specialist` and `connectid-specialist` as needed),** as one CommonJS file, `auth0Tenant/actions/age-verification/age-verification.js`, with tests in `test/` (`behaviour.test.js`, `gates.js`, `golden/`); no bundle step. Scope and order are in Status above. It still implements the design note's Persona configuration decision (a completed government-ID inquiry yields no level until `id_age_comparison` is configured and a failing run observed; fails closed as inconclusive). Its gate is `npm test` (lint step SKIPPED while no linter is installed; not a pass). Deploy CLI wiring into `auth0Tenant/` is NOT done.
-3. **Website — built (`storefront-engineer`):** guard configuration; level-parameterised guard (audience-less login, lazy per-audience token acquisition via MRRT, four-state guard; `/vault` minimum stays a config parameter `VAULT_MIN_LEVEL`, decided as `18plus_estimated`, fail closed if missing or invalid); pages (i)-(iii) (page (ii) `/age-check-not-confirmed` only if built per the design note's "Failure routing and page (ii) dependency" open question); generic verified `/community` page; `/vault` stays a placeholder; no website return route, Management API client, or Persona key; `.env.example` updated. Built: guard, `/community` pages (i), (iii) and verified, `loginParams`, design-boundary test; `/statutory-restriction` page deleted; page (ii) deliberately unbuilt (gated on Open Question 6); `/vault` untouched placeholder. Open follow-up (Status item 4): `/community` stays locked after verification because refreshed tokens are not persisted from a Server Component, and the `__session` cookie is about 5 KB.
+3. **Website — built (`storefront-engineer`):** guard configuration; level-parameterised guard (audience-less login, lazy per-audience token acquisition via MRRT, four-state guard; `/vault` minimum stays a config parameter `VAULT_MIN_LEVEL`, decided as `18plus_estimated`, fail closed if missing or invalid); pages (i)-(iii) (page (ii) `/age-check-not-confirmed` only if built per the design note's "Failure routing and page (ii) dependency" open question); generic verified `/community` page; `/vault` gated like `/community` (commit 7f5db4c; content still a placeholder); no website return route, Management API client, or Persona key; `.env.example` updated. Built: guard, `/community` pages (i), (iii) and verified, `loginParams`, design-boundary test; `/statutory-restriction` page deleted; page (ii) deliberately unbuilt (gated on Open Question 6); `/vault` gating done. Open follow-up (Status item 4): `/community` stays locked after verification because refreshed tokens are not persisted from a Server Component, and the `__session` cookie is about 5 KB.
 4. **Tenant steps (user / `auth0-specialist` / `deployment-manager`):** status scopes on both APIs; Allow Offline Access and consent skip; client grants including the gated scopes; `refresh_token.policies` for both audiences; per-threshold template secrets plus the Persona API key. Documented in `docs/slice2a-auth0-dashboard-setup.md`. Secrets, scopes and MRRT inventory, Deploy CLI (`deployment-manager`).
 5. **Integration and manual checklist (`testing-strategist` gating; user and `auth0-specialist` executing):** tenant tests, end-to-end step-up and `returnTo`, per `docs/slice2a-ii-test-plan.md`. Not started: the user's live-tenant checklist (20 tests, the new `VAULT_MIN_LEVEL` test, and the Server Component refresh persistence test in `docs/slice2a-auth0-dashboard-setup.md`), Persona dashboard setup, the 18+ inspections.
 6. **Sign-off (`solution-architect` + `osa-compliance-specialist`):** joint sign-off on the implementation.
@@ -198,7 +200,7 @@ Recorded in the design note, not repeated here: no expiry or re-verification, no
 - [ ] `/community` stays unlocked after verification (refreshed tokens persisted via `proxy.ts` on gated paths per the design note, Decision 2; `__session` cookie size resolved)
 - [ ] Tenant steps complete (status scopes, offline access, grants incl. gated scopes, `refresh_token.policies`, per-threshold secrets)
 - [ ] Login is audience-less; Community token is acquired lazily via MRRT; unauthenticated user hitting `/community` is sent through login
-- [ ] Guard renders the correct state per the design note: verified, page (i) interstitial (no auto-redirect), page (ii) `/age-check-not-confirmed` (only if built, per the design note's "Failure routing and page (ii) dependency" open question), page (iii) neutral failure; `/vault` remains a placeholder this sub-slice
+- [ ] Guard renders the correct state per the design note: verified, page (i) interstitial (no auto-redirect), page (ii) `/age-check-not-confirmed` (only if built, per the design note's "Failure routing and page (ii) dependency" open question), page (iii) neutral failure; `/vault` is gated by the same guard at the 18+ minimum (content still a placeholder)
 - [ ] Consent click starts step-up via `/auth/login` with the audience and gated scopes, and the user returns to `/community` (`returnTo`)
 - [ ] Verified user reaches the generic `/community` page with `osa/claims['16plus_estimated']` true on the Community audience token; unverified or missing claim is denied
 - [ ] Plain login and Tier 0 are never gated (criteria C)
@@ -206,6 +208,8 @@ Recorded in the design note, not repeated here: no expiry or re-verification, no
 - [ ] `docs/slice2a-ii-test-plan.md` satisfied and gated by `testing-strategist` (automated tests pass; recheck and live-tenant checklist open)
 - [ ] Document-propagation tracker below fully closed
 - [ ] `solution-architect` + `osa-compliance-specialist` jointly sign off the implementation (design-level sign-offs are given; `osa-compliance-specialist` built-result review passed with wording changes applied; `solution-architect` re-review pending)
+- [ ] Real-token-data Identity Inspector (`GET /api/identity`) built test-first and signed off; `/api/dev/token-claims` removed
+- [ ] Temporary debug logs removed before production (Action: 5 debug `console.log` calls; storefront: `[debug]` logging)
 - [ ] Government-ID `id_age_comparison` minimum age configured (16 / 18) and an under-age run observed to FAIL before government ID is accepted (post-build; not a blocker for the first build; page (i) notice stays until then)
 
 ### Document-propagation tracker
