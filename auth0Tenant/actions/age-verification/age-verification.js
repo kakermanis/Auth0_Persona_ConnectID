@@ -1,0 +1,323 @@
+'use strict';
+// Auth0 Post-Login Action: age-verification step-up (Slice 2a). ONE file: this is the file that is deployed.
+// Owns: the Persona redirect, the app_metadata.osa write, the osa/* access-token claims, gated-scope withholding.
+// PRIVACY (Principle 10): never reads/computes/stores/logs an age, DOB or band, and never persists or logs the
+// raw Persona response. Logs only "inquiry id + outcome". Every error path fails closed (2026-10-15).
+
+const NS = 'https://claims.kitsunekollective.demo/osa/';
+const REFRESH = 'oauth2-refresh-token';
+const PERSONA_VERIFY_URL = 'https://inquiry.withpersona.com/verify';
+const PERSONA_API = 'https://api.withpersona.com/api/v1';
+const INQUIRY_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
+
+// Adding a threshold is config-only: one entry here plus one Action secret. The Vault requirement has NO default:
+// it is the VAULT_MIN_LEVEL secret, and a missing or invalid value fails closed (design note Decision 1).
+const THRESHOLDS = {
+  '16plus': { audience: 'https://api.kitsunekollective.demo/community-lounge', gatedScopes: ['read:community_lounge', 'write:community_lounge'], templateSecret: 'PERSONA_TEMPLATE_ID_16PLUS', requiredLevel: '16plus_estimated' },
+  '18plus': { audience: 'https://api.kitsunekollective.demo/vault', gatedScopes: ['access:collectors_vault'], templateSecret: 'PERSONA_TEMPLATE_ID_18PLUS', levelSecret: 'VAULT_MIN_LEVEL' },
+};
+const ALL_GATED = new Set(Object.values(THRESHOLDS).flatMap((t) => t.gatedScopes));
+
+// ---- levels: two axes (estimated < verified, 16 < 18), NOT a chain; 16plus_verified and 18plus_estimated are incomparable
+const E16 = '16plus_estimated', V16 = '16plus_verified', E18 = '18plus_estimated', V18 = '18plus_verified';
+const CLOSURE = { [E16]: [E16], [V16]: [V16, E16], [E18]: [E18, E16], [V18]: [V18, V16, E18, E16] };
+const ACR = {
+  [E16]: 'urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated',
+  [V16]: 'urn:kitsunekollective:au:osa:2021:part4a:16plus:verified',
+  [E18]: 'urn:kitsunekollective:au:osa:2021:part9:18plus:estimated',
+  [V18]: 'urn:kitsunekollective:au:osa:2021:part9:18plus:verified',
+};
+const PRECEDENCE = [V18, E18, V16, E16]; // provenance only (which stored record supplies acr/amr/ivm); no gate reads it
+const OUTCOMES = ['not_of_age', 'inconclusive'];
+const RECORD_KEYS = ['level', 'provider', 'method', 'template_id', 'inquiry_id', 'verification_types', 'verified_at'];
+
+const isLevel = (v) => typeof v === 'string' && Object.hasOwn(CLOSURE, v);
+const asObject = (x) => (x && typeof x === 'object' ? x : {});
+
+// Union of the downward closures of every stored record; all four booleans always present.
+function computeClaims(verifications) {
+  const claims = { [E16]: false, [V16]: false, [E18]: false, [V18]: false };
+  for (const r of Array.isArray(verifications) ? verifications : []) {
+    if (r && typeof r === 'object' && isLevel(r.level)) for (const l of CLOSURE[r.level]) claims[l] = true;
+  }
+  return claims;
+}
+const satisfies = (claims, level) => isLevel(level) && claims[level] === true;
+
+// Latest record per level, ordered by precedence; [0] is the provenance record.
+function latestPerLevel(verifications) {
+  const byLevel = new Map();
+  for (const r of Array.isArray(verifications) ? verifications : []) {
+    if (!r || typeof r !== 'object' || !isLevel(r.level)) continue;
+    const cur = byLevel.get(r.level);
+    if (!cur || String(r.verified_at || '') >= String(cur.verified_at || '')) byLevel.set(r.level, r);
+  }
+  return PRECEDENCE.filter((l) => byLevel.has(l)).map((l) => byLevel.get(l));
+}
+
+// government_id is PROVISIONAL (design note OQ8); persona evaluation below never produces it yet.
+function methodClaims(method) {
+  if (method === 'selfie') return { amr: ['facliv'] };
+  if (method === 'connectid') return { amr: [], ivm: ['connectid'] };
+  if (method === 'government_id') return { amr: [], ivm: ['phy'] };
+  return { amr: [] };
+}
+
+const pickRecord = (r) => ({
+  ...Object.fromEntries(RECORD_KEYS.map((k) => [k, r[k]])),
+  verification_types: Array.isArray(r.verification_types) ? r.verification_types.filter((x) => typeof x === 'string') : [],
+});
+
+// THE single mint function (just-verified and already-held paths both use it).
+function mintClaims(osa, ctx) {
+  const stored = asObject(osa);
+  const records = latestPerLevel(stored.verifications);
+  const claims = computeClaims(records);
+  const out = { [NS + 'claims']: claims, [NS + 'verification']: records.map(pickRecord) };
+  if (records.length) {
+    const mc = methodClaims(records[0].method);
+    out[NS + 'acr'] = ACR[records[0].level];
+    out[NS + 'amr'] = mc.amr;
+    if (mc.ivm) out[NS + 'ivm'] = mc.ivm;
+  }
+  if (!satisfies(claims, ctx.requiredLevel)) {
+    const att = asObject(stored.last_attempts)[ctx.thresholdKey];
+    if (att && OUTCOMES.includes(att.outcome)) out[NS + 'last_attempt'] = { threshold: ctx.thresholdKey, outcome: att.outcome };
+  }
+  return out;
+}
+
+const withParts = (osa) => ({
+  ...osa,
+  verifications: Array.isArray(osa.verifications) ? osa.verifications.slice() : [],
+  last_attempts: { ...asObject(osa.last_attempts) },
+});
+
+// Append-only: a level already present is never duplicated and nothing is written.
+function addVerification(osa, record) {
+  const next = withParts(asObject(osa));
+  if (!isLevel(record.level) || next.verifications.some((v) => v && v.level === record.level)) return { osa: next, changed: false };
+  next.verifications.push(pickRecord(record));
+  // a success clears the attempt of every threshold the new level's closure satisfies (18+ clears 16+ too)
+  for (const l of CLOSURE[record.level]) delete next.last_attempts[l.slice(0, 6)];
+  return { osa: next, changed: true };
+}
+
+// One entry per threshold, overwritten. Holds outcome only: never an age, DOB, PII or raw response.
+function addAttempt(osa, thresholdKey, attempt) {
+  const next = withParts(asObject(osa));
+  if (OUTCOMES.includes(attempt.outcome)) next.last_attempts[thresholdKey] = attempt;
+  return next;
+}
+
+// ---- Persona evaluation (verbatim from persona-specialist's evaluateInquiry; yes/no signals only)
+const AGE_KEYS = new Set(['16plus', '18plus']);
+const SELFIE = 'verification/selfie';
+const CONNECT_ID = 'verification/digital-id-connect-id';
+const GOV_ID = 'verification/government-id';
+const SELFIE_AGE_CHECK = 'selfie_age_threshold_comparison';
+
+const inconclusive = (reason) => ({ ok: false, outcome: 'inconclusive', reason });
+const isObj = (v) => v !== null && typeof v === 'object';
+
+function checkStatus(verification, name) {
+  const checks = verification.attributes?.checks;
+  if (!Array.isArray(checks)) return undefined;
+  for (const c of checks) {
+    if (isObj(c) && c.name === name) return c.status;
+  }
+  return undefined;
+}
+
+// Per-verification yes/no answer: 'yes' | 'no' | 'none'. Each verification stands alone.
+function answerFor(verification, threshold, fields) {
+  const passed = verification.attributes?.status === 'passed';
+  if (verification.type === SELFIE) {
+    if (!passed) return { answer: 'none' };
+    const s = checkStatus(verification, SELFIE_AGE_CHECK);
+    if (s === 'passed') return { answer: 'yes', method: 'selfie', assurance: 'estimated' };
+    // PROVISIONAL (unobserved failing run): present, non-passed status = affirmatively negative.
+    if (typeof s === 'string' && s !== '') return { answer: 'no' };
+    return { answer: 'none' };
+  }
+  if (verification.type === CONNECT_ID) {
+    if (!passed) return { answer: 'none' };
+    const v = fields?.[threshold === '16plus' ? 'connect_id_over_16' : 'connect_id_over_18']?.value;
+    if (v === true) return { answer: 'yes', method: 'connectid', assurance: 'verified' };
+    if (v === false) return { answer: 'no' };
+    return { answer: 'none' };
+  }
+  // verification/government-id: NO level yet (Criterion G / OQ8). Everything else: unknown, nothing.
+  return { answer: 'none' };
+}
+
+function evaluateInquiry(inquiryBody, { userId, expectedTemplateId, threshold } = {}) {
+  if (!AGE_KEYS.has(threshold)) return inconclusive('invalid_threshold');
+  if (typeof expectedTemplateId !== 'string' || expectedTemplateId === '') return inconclusive('invalid_template_config');
+  if (typeof userId !== 'string' || userId === '') return inconclusive('invalid_user');
+  const data = isObj(inquiryBody) ? inquiryBody.data : undefined;
+  if (!isObj(data) || !isObj(data.attributes) || !isObj(data.relationships)) return inconclusive('malformed_response');
+
+  if (data.attributes.status !== 'completed') return inconclusive('not_completed');
+  if (data.attributes['reference-id'] !== userId) return inconclusive('reference_id_mismatch');
+  if (data.relationships['inquiry-template']?.data?.id !== expectedTemplateId) return inconclusive('template_mismatch');
+
+  const refs = data.relationships.verifications?.data;
+  const included = inquiryBody.included;
+  if (!Array.isArray(refs) || !Array.isArray(included)) return inconclusive('malformed_response');
+
+  const fields = data.attributes.fields;
+  const types = [];
+  let best; // verified beats estimated
+  let anyNo = false;
+  for (const ref of refs) {
+    const ver = isObj(ref) ? included.find((i) => isObj(i) && i.id === ref.id) : undefined;
+    if (!ver) return inconclusive('malformed_response');
+    if (typeof ver.type === 'string') types.push(ver.type);
+    const r = answerFor(ver, threshold, fields);
+    if (r.answer === 'yes' && (!best || (r.assurance === 'verified' && best.assurance !== 'verified'))) best = r;
+    else if (r.answer === 'no') anyNo = true;
+  }
+
+  if (best) {
+    return { ok: true, level: `${threshold}_${best.assurance}`, method: best.method, verificationTypes: types };
+  }
+  if (anyNo) return { ok: false, outcome: 'not_of_age', reason: 'age_check_negative' };
+  return inconclusive('no_affirmative_result');
+}
+
+// ---- scopes: ONE withholding rule, used by execute, /continue and both catch paths
+const requestedScopes = (event) => {
+  const r = event?.transaction?.requested_scopes;
+  return Array.isArray(r) ? r.filter((s) => typeof s === 'string') : [];
+};
+
+// Gated scopes to remove. Unmet level (or invalid config): every gated scope of the audience, whatever
+// requested_scopes holds (it can be empty on a refresh). Always: any requested gated scope of another audience.
+// No threshold (unknown audience, or we failed before resolving it): every requested gated scope.
+function gatedToRemove(threshold, requested, unmet) {
+  const requestedGated = requested.filter((s) => ALL_GATED.has(s));
+  if (!threshold) return requestedGated;
+  const foreign = requestedGated.filter((s) => !threshold.gatedScopes.includes(s));
+  return unmet ? [...threshold.gatedScopes, ...foreign] : foreign;
+}
+
+function removeScopes(api, scopes) {
+  let failed = false;
+  for (const s of scopes) {
+    try { api.transaction.removeTargetScope(s); } catch (_e) {
+      try { api.accessToken.removeScope(s); } catch (_e2) { failed = true; }
+    }
+  }
+  if (failed) console.log('age-verification outcome=scope_removal_failed');
+}
+
+// ---- context
+const thresholdFor = (event) => Object.values(THRESHOLDS).find((t) => t.audience === event?.resource_server?.identifier);
+const thresholdKeyOf = (t) => Object.keys(THRESHOLDS).find((k) => THRESHOLDS[k] === t);
+
+function requiredLevelFor(threshold, event) {
+  const level = threshold.levelSecret ? event.secrets?.[threshold.levelSecret] : threshold.requiredLevel;
+  return isLevel(level) ? level : null;
+}
+
+function setClaims(api, osa, ctx) {
+  const claims = mintClaims(osa, ctx);
+  for (const k of Object.keys(claims)) api.accessToken.setCustomClaim(k, claims[k]);
+}
+
+function personaUrl(event, threshold) {
+  const parts = {
+    'inquiry-template-id': event.secrets?.[threshold.templateSecret],
+    'reference-id': event.user?.user_id, // mandatory: Persona only stamps it if supplied at creation (design note Decision 2)
+    hostname: event.request?.hostname,
+  };
+  for (const [k, v] of Object.entries(parts)) if (typeof v !== 'string' || v === '') throw new Error('persona_url_missing_' + k);
+  const q = new URLSearchParams({ 'inquiry-template-id': parts['inquiry-template-id'], 'reference-id': parts['reference-id'] });
+  q.set('redirect-uri', `https://${parts.hostname}/continue`); // no state: Auth0 appends its own resume state itself (2026-10-15)
+  console.log(`Assembled redirect URL for Persona: ${PERSONA_VERIFY_URL}?${q}`);
+  return `${PERSONA_VERIFY_URL}?${q}`;
+}
+
+async function onExecutePostLogin(event, api) {
+  let threshold = null;
+  let requested = [];
+  try {
+    requested = requestedScopes(event);
+    threshold = thresholdFor(event);
+    if (!threshold) { removeScopes(api, gatedToRemove(null, requested, true)); return; }
+    const requiredLevel = requiredLevelFor(threshold, event);
+    const osa = asObject(event.user?.app_metadata?.osa);
+    const held = satisfies(computeClaims(osa.verifications), requiredLevel);
+    const wantsGated = threshold.gatedScopes.some((s) => requested.includes(s));
+    // A redirect needs a gated scope in the request, an unmet level, and an interactive login (never on a refresh).
+    if (held || !requiredLevel || !wantsGated || event.transaction.protocol === REFRESH) {
+      removeScopes(api, gatedToRemove(threshold, requested, !held));
+      setClaims(api, osa, { thresholdKey: thresholdKeyOf(threshold), requiredLevel });
+      return;
+    }
+    api.redirect.sendUserTo(personaUrl(event, threshold));
+  } catch (_e) {
+    removeScopes(api, gatedToRemove(threshold, requested, true));
+  }
+}
+
+// ---- /continue, in small steps. A step that cannot proceed returns null and the caller refuses once.
+const readInquiryId = (event) => {
+  const id = event.request?.query?.['inquiry-id'];
+  return typeof id === 'string' && INQUIRY_ID_RE.test(id) ? id : null;
+};
+
+async function fetchInquiry(event, inquiryId) {
+  const res = await fetch(`${PERSONA_API}/inquiries/${encodeURIComponent(inquiryId)}?include=verifications`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${event.secrets?.PERSONA_API_KEY}`, 'Key-Inflection': 'kebab', Accept: 'application/json' },
+  });
+  if (!res || !res.ok) throw new Error('persona_http');
+  return res.json();
+}
+
+const log = (inquiryId, outcome) => console.log(`age-verification inquiry=${inquiryId} outcome=${outcome}`);
+
+async function onContinuePostLogin(event, api) {
+  const threshold = thresholdFor(event);
+  if (!threshold) { 
+    api.access.deny('Unable to determine the verification context.'); 
+    return; 
+  }
+  const requiredLevel = requiredLevelFor(threshold, event);
+  const ctx = { thresholdKey: thresholdKeyOf(threshold), requiredLevel };
+  let osa = asObject(event.user?.app_metadata?.osa); // local variable: event.user is stale after our own write
+  // The one failure exit: withhold every gated scope of this audience, mint what is held, never redirect.
+  const refuse = () => { removeScopes(api, gatedToRemove(threshold, [], true)); setClaims(api, osa, ctx); };
+  try {
+    const inquiryId = requiredLevel ? readInquiryId(event) : null;
+    if (!inquiryId) return refuse();
+    const templateId = event.secrets?.[threshold.templateSecret];
+    let body;
+    try { 
+      body = await fetchInquiry(event, inquiryId); 
+    } catch (_e) { 
+      log(inquiryId, 'inconclusive'); return refuse(); 
+    } // no write
+    const result = evaluateInquiry(body, { userId: event.user?.user_id, expectedTemplateId: templateId, threshold: ctx.thresholdKey });
+    const at = new Date().toISOString();
+    if (result?.ok === true) {
+      const update = addVerification(osa, { level: result.level, provider: 'persona', method: result.method, template_id: templateId, inquiry_id: inquiryId, verification_types: result.verificationTypes, verified_at: at });
+      osa = update.osa;
+      if (update.changed) api.user.setAppMetadata('osa', osa);
+      log(inquiryId, 'verified');
+    } else {
+      const outcome = result?.outcome === 'not_of_age' ? 'not_of_age' : 'inconclusive';
+      osa = addAttempt(osa, ctx.thresholdKey, { outcome, inquiry_id: inquiryId, template_id: templateId, attempted_at: at });
+      api.user.setAppMetadata('osa', osa);
+      log(inquiryId, outcome);
+    }
+    removeScopes(api, gatedToRemove(threshold, [], !satisfies(computeClaims(osa.verifications), requiredLevel)));
+    setClaims(api, osa, ctx);
+  } catch (_e) {
+    removeScopes(api, gatedToRemove(threshold, [], true));
+  }
+}
+
+module.exports = { onExecutePostLogin, onContinuePostLogin };

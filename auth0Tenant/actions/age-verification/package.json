@@ -1,0 +1,10 @@
+{
+  "name": "age-verification-action",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "Auth0 Post-Login Action: age-verification step-up (Slice 2a). One file, zero dependencies.",
+  "scripts": {
+    "test": "node test/gates.js"
+  }
+}
