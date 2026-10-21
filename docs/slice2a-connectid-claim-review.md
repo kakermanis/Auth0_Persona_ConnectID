@@ -54,7 +54,7 @@ From the read-only `scripts/persona-inspect/` runs, on the 16+ template. Persona
 **Vendor statements (marketing and help-centre material, not API reference).** Per the [Persona/ConnectID press release](https://www.prnewswire.com/news-releases/persona-and-connectid-deliver-privacy-first-age-verification-for-the-australian-market-302747476.html) and the [Persona help article](https://help.withpersona.com/articles/4uFdUiZQuA2OqdGvNtBBC3), the relying party receives only an "Over 16" / "Over 18" claim, with no name, date of birth or documents. The over-18 claim appears only as a press-release example; Persona's help page gives detail only for over-16.
 
 **Eligibility limit (design consideration).** Vendor material says ConnectID requires an Australian bank account at a participating bank (CommBank, NAB, Westpac and ANZ Plus are named), and Persona notes weaker coverage for 16-17 year olds. The ConnectID path may therefore fail for many users, which is a further reason the selfie alternative must always remain offered.
-- The redirect-URL value (`connect-id-over-16`) is unsigned and is never evidence; only `inquiry-id` is read from the callback.
+- The redirect-URL value (`connect-id-over-16`) is unsigned and is never evidence. The returning query string is ignored entirely; the inquiry id comes only from Auth0 transaction metadata (see the Persona hand-off block in the [slice 2a design note](slice2a-design-note.md)).
 
 ## Open fact recorded here: ConnectID accreditation (Open Question 3)
 

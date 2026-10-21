@@ -84,6 +84,7 @@ function mintClaims(osa, ctx) {
     const att = asObject(stored.last_attempts)[ctx.thresholdKey];
     if (att && OUTCOMES.includes(att.outcome)) out[NS + 'last_attempt'] = { threshold: ctx.thresholdKey, outcome: att.outcome };
   }
+  console.log(`age-verification mint_claims threshold=${ctx.thresholdKey} required_level=${ctx.requiredLevel} held_level=${records[0]?.level || 'none'}`);
   return out;
 }
 

@@ -2,7 +2,7 @@
 
 **Owner:** `auth0-specialist`. **Scope:** the hands-on, ordered tenant and Persona-dashboard configuration for the Slice 2a age-verification Action, plus the live-tenant test checklist the user runs. **Must NOT contain:** design rationale or the Action's production source. For why, see `docs/slice2a-design-note.md` (Decisions 1-3, 6; mint rule and decision table in Decision 1 and 2); for the durable principles see `docs/solutionArchitecture.md` (Principles 4, 8, 9); for Persona API facts see `docs/slice2a-persona-flow-confirmation.md` and `docs/slice2a-persona-verification.md`.
 
-**Status:** Tenant steps below are for the user to perform by hand; nothing here has been verified against the live tenant. Items marked **unverified** are either design assumptions awaiting a tenant test or Auth0 details not confirmed in Auth0 docs. The Action code is not yet written; it lands in `auth0Tenant/actions/age-verification/` after the pre-implementation gate, so Step 8 cannot be completed until then.
+**Status:** Tenant steps below are for the user to perform by hand. Items marked **unverified** are either design assumptions awaiting a tenant test or Auth0 details not confirmed in Auth0 docs. The Action exists at `auth0Tenant/actions/age-verification/age-verification.js` and is deployed to the tenant. The inquiry-creation redirect described in Step 7 (create via the Persona API, redirect to the Auth0 integration endpoint) is the pending implementation; the checklist in Step 9 is run against it.
 
 ---
 
@@ -10,7 +10,7 @@
 
 One threshold-parameterized Post-Login Action ("Age Verification") that:
 
-- runs on every login and refresh exchange, but redirects to Persona only for an interactive login that requests a gated scope for a level the user does not hold;
+- runs on every login and refresh exchange, but redirects to Persona only for an interactive login that requests a gated scope for a level the user does not hold. The redirect is preceded by a Persona API call that creates the inquiry (`reference-id` = Auth0 `user_id`), and its target is Persona's Auth0 integration endpoint (Step 7);
 - is the only writer of `app_metadata.osa` and the only minter of the `osa/*` access-token claims;
 - grants or withholds the gated scopes with `api.transaction.removeTargetScope` (never `addScope`).
 
@@ -121,7 +121,9 @@ The Action is created in Step 7; add these secrets in its **Secrets** panel (Act
 | `PERSONA_TEMPLATE_ID_18PLUS` | `itmpl_...` for the 18+ inquiry template |
 | `VAULT_MIN_LEVEL` | REQUIRED, no default: `18plus_estimated`. Minimum level for the Vault gate (design note Decision 1, "Consumer check"). Allowed: `16plus_estimated`, `18plus_estimated`, `16plus_verified`, `18plus_verified` (the four level names). If missing, empty or unrecognised the Vault gate fails closed: gated Vault scopes withheld, claims minted all-false, no Persona redirect. Community is unaffected. |
 
-No domain secret is needed: the `/continue` return URL host comes from `event.request.hostname` (documented in the [Post-Login event object](https://auth0.com/docs/actions/reference/post-login/post-login-event-object); the hostname used for the authentication flow, so it also follows a custom domain; marked optional in the docs, so the Action fails closed if absent).
+No new secrets are needed for the inquiry-creation call. `PERSONA_API_KEY` and the per-threshold template secrets are read in `onExecutePostLogin` (to create the inquiry) as well as in `onContinuePostLogin` (to retrieve it).
+
+No domain secret is needed: the `auth0-domain` value passed to Persona comes from `event.request.hostname` (documented in the [Post-Login event object](https://auth0.com/docs/actions/reference/post-login/post-login-event-object); the hostname used for the authentication flow, so it also follows a custom domain; marked optional in the docs, so the Action fails closed if absent).
 
 The website has its own `VAULT_MIN_LEVEL` env var (`storefront/.env.example`). It must hold the same value as the Action secret; drift in either direction fails closed.
 
@@ -131,26 +133,25 @@ Template IDs are not sensitive; they are secrets only because Actions have no ot
 
 For the Action's redirect and `/continue` return:
 
-1. Persona Dashboard: **Allowed domains** - add the tenant domain (domain only, e.g. `your-tenant.us.auth0.com`, or the custom domain if one is used). Persona's control is domain-level, so it covers `/continue`.
-2. The Action sends the user to `https://inquiry.withpersona.com/verify` with `inquiry-template-id`, `reference-id` (= Auth0 `user_id`; mandatory, because the reference-id exists on an inquiry only if supplied at creation and `validateInquiry` rejects an inquiry without it) and `redirect-uri` = `https://{event.request.hostname}/continue?state={state}`. The return carries `inquiry-id`. Parameter names are hyphenated; exact shape in `docs/slice2a-persona-flow-confirmation.md`.
+1. No Persona redirect-URI or allowed-domain configuration is part of the flow; nothing to add in the Persona dashboard for the return trip.
+2. The Action creates the inquiry through the Persona API (template ID for the threshold, `reference-id` = Auth0 `user_id`; mandatory, because the reference-id exists on an inquiry only if supplied at creation and `validateInquiry` rejects an inquiry without it). It stores the inquiry ID in transaction metadata, then calls `api.redirect.sendUserTo` to `https://inquiry.withpersona.com/integrations/auth0-verify` with query params `inquiry-id` and `auth0-domain` (= `event.request.hostname`). Persona's endpoint returns the user to `https://<domain>/continue` with Auth0's `state`. The redirect is guarded by `api.redirect.canRedirect()`; the create call has a timeout and fails closed. Parameter names are hyphenated; wire detail in `docs/slice2a-persona-flow-confirmation.md`.
 3. Confirm both templates are in the environment matching the API key, and that both offer selfie, government ID and ConnectID (the 18+ template being the 16+ clone plus `connect_id_over_18`; see Prerequisites).
 4. How the Action decides pass or fail is defined by the `validateInquiry` rules and verification-set table in design note Decision 3 ("Level computation"), not restated here. How a government-ID verification is treated is set by the same per-verification rule in the design note (Decision 3, criterion G); no government-ID step is removed from the templates. Remaining Persona-side open items (design note Open Questions 4, 6, 7, 8) are resolved by the user's read-only inspection via `scripts/persona-inspect/`.
 5. Follow-up (not a commit blocker): the government-ID age check (`id_age_comparison`) must have its minimum age configured on the templates (16 on the 16+ template, 18 on the 18+ template) before government ID can be accepted, and an under-age government-ID run should be generated to see it fail. Checklist: `docs/slice2a-persona-verification.md`.
-
-Without the allowed-domain approval Persona rejects the redirect back to Auth0.
 
 ## Step 8: Deploy and bind the Action
 
 **Action source:** `auth0Tenant/actions/age-verification/age-verification.js`, a single CommonJS file exporting `onExecutePostLogin` and `onContinuePostLogin`, with no npm dependencies (so no `dependencies` entry is needed). It reads `event.secrets` (`PERSONA_TEMPLATE_ID_16PLUS`, `PERSONA_TEMPLATE_ID_18PLUS`, `PERSONA_API_KEY`, `VAULT_MIN_LEVEL`) and `event.request.hostname`. Tests are in `auth0Tenant/actions/age-verification/test/`. Run them with `cd auth0Tenant/actions/age-verification && npm test` (the lint step reports SKIPPED because no linter is installed; then a load/ReferenceError smoke, the node:test suite and the mutation script).
 
-Behaviour to implement is defined by the design note, not restated here: the mint rule and claim table (Decision 1), the Trigger rule and decision table (Decision 2), the `verifications[]` and `last_attempts` shapes (Decision 1), and validation criteria A (Acceptance Criteria). Properties the final code must show, checkable on review:
+Behaviour is defined by the design note, not restated here: the mint rule and claim table (Decision 1), the Trigger rule and decision table (Decision 2), the `verifications[]` and `last_attempts` shapes (Decision 1), and validation criteria A (Acceptance Criteria). Properties the final code must show, checkable on review:
 
 - The mint-only branch (no gated scope requested, or level already held, or `protocol === 'oauth2-refresh-token'`) is evaluated ahead of the gated branch in `onExecutePostLogin`.
-- The redirect is guarded by the protocol check; the audience comes from `event.resource_server.identifier`; failure to derive audience or required level fails closed.
+- The redirect is guarded by the protocol check and `api.redirect.canRedirect()`; the audience comes from `event.resource_server.identifier`; failure to derive audience or required level fails closed.
+- The inquiry is created via the Persona API with a timeout (fails closed on error or timeout), `reference-id` = Auth0 `user_id`; the inquiry ID is stored in transaction metadata and the redirect target is `https://inquiry.withpersona.com/integrations/auth0-verify?inquiry-id=...&auth0-domain=...`.
 - A gated scope not earned is removed with `api.transaction.removeTargetScope(scope)` (confirmed: updates `target_scopes` in real time, [reference](https://auth0.com/docs/actions/reference/post-login/post-login-api-object#api-transaction-removetargetscope-scope)); `api.accessToken.removeScope` is a fallback only; `addScope`/`addTargetScope` is never used.
 - One mint function computes all claims and is called by both the "already held" and "just verified" paths. Claims go on the access token only, under the `https://claims.kitsunekollective.demo/osa/` namespace; literal `acr`/`amr` are never set.
 - The whole `app_metadata.osa` object is built from a local variable and written once with `api.user.setAppMetadata`.
-- Exactly one Persona API request per verification: `GET /api/v1/inquiries/{id}?include=verifications` (fetching verifications individually adds nothing; confirmed by the user's run).
+- Two Persona API requests per verification: one to create the inquiry in `onExecutePostLogin`, and one `GET /api/v1/inquiries/{id}?include=verifications` in `onContinuePostLogin` (fetching verifications individually adds nothing; confirmed by the user's run).
 - The Action reads only yes/no signals Persona has already produced, and never reads, computes, stores or logs an actual age, date of birth or age band, not even in memory (design note Decision 3, "Method-agnostic pass rule"; Principle 10 in `docs/solutionArchitecture.md`).
 - The raw Persona response is never persisted or logged: the Action extracts an allowlist only and logs nothing beyond inquiry ID and outcome (design note Decision 3, "Data minimisation in the Action").
 
@@ -158,6 +159,7 @@ Illustrative only (not production code; shows ordering and the two API calls):
 
 ```javascript
 // ILLUSTRATIVE - the real code lives in auth0Tenant/actions/age-verification/age-verification.js
+// (shows ordering only; persona calls are placeholders)
 exports.onExecutePostLogin = async (event, api) => {
   const ctx = resolveRequest(event);              // audience -> threshold, gated scopes; fail closed
   const held = readHeldClosure(event.user.app_metadata);
@@ -170,14 +172,16 @@ exports.onExecutePostLogin = async (event, api) => {
     if (ctx.requestedGated && !held[ctx.requiredLevel]) ctx.gatedScopes.forEach(s => api.transaction.removeTargetScope(s));
     return;
   }
-  api.redirect.sendUserTo(personaUrl(event, ctx)); // gated branch
+  if (!api.redirect.canRedirect()) return failClosed(api, ctx);
+  const inquiryId = await createInquiry(event, ctx); // timeout, fails closed
+  api.redirect.sendUserTo(personaAuth0VerifyUrl(event, inquiryId)); // gated branch
 };
 ```
 
 Deploy and bind:
 
 1. Dashboard: **Actions > Library > Build Custom** (trigger **Login / Post Login**), paste the content of `age-verification.js` as the Action code, add the Step 6 secrets, then **Deploy**.
-   Deploy CLI: wiring the Action into `auth0Tenant/` is a TODO. The Deploy CLI takes an Action as a code file referenced from `tenant.yaml` ([Deploy CLI](https://auth0.com/docs/deploy-monitor/deploy-cli-tool)); the documented examples show `actions:` entries with `name`, `code:` (a file path) and `supported_triggers` (`id: post-login`, `version: v3`). Not confirmed from the docs: the exact `tenant.yaml` shape for `runtime`, `secrets` and `deployed: true` on a plain Action (the pages found show `secrets` only under Action Modules, and `runtime`/`deployed` only as Management API fields). The Management API accepts the source in its `code` field ([Create an Action](https://auth0.com/docs/api/management/v2/actions/post-action)). Prefer `a0deploy import --dry-run` first against the confirmed tenant.
+   Deploy CLI: wiring the Action into `auth0Tenant/` is not yet done. The Deploy CLI takes an Action as a code file referenced from `tenant.yaml` ([Deploy CLI](https://auth0.com/docs/deploy-monitor/deploy-cli-tool)); the documented examples show `actions:` entries with `name`, `code:` (a file path) and `supported_triggers` (`id: post-login`, `version: v3`). Not confirmed from the docs: the exact `tenant.yaml` shape for `runtime`, `secrets` and `deployed: true` on a plain Action (the pages found show `secrets` only under Action Modules, and `runtime`/`deployed` only as Management API fields). The Management API accepts the source in its `code` field ([Create an Action](https://auth0.com/docs/api/management/v2/actions/post-action)). Prefer `a0deploy import --dry-run` first against the confirmed tenant.
 2. **Actions > Triggers/Flows > Login**: drag the deployed Action into the flow and **Apply**. Only one age-verification Action must be bound (Step 0).
 
 ---
@@ -207,16 +211,21 @@ You run these. Every item is **unverified** until you run it and record the resu
 | 17 | ID token and `/userinfo` | Carry no `osa/*` claims; no literal `acr`/`amr` on any token | unverified |
 | 18 | No claim leakage across audiences | A Community token does not satisfy Vault and vice versa | unverified |
 | 19 | Vault gate with `18plus_estimated` and with `18plus_verified` holders (refresh and interactive) | Both granted `access:collectors_vault`, no redirect; a `16plus`-only holder is redirected to the 18+ template | unverified |
-| 20 | Persona redirect carries `reference-id` = Auth0 `user_id` | The redirect URL carries it and the completed inquiry in Persona shows it; `validateInquiry` accepts the inquiry | unverified |
+| 20 | Inquiry created with `reference-id` = Auth0 `user_id` | The inquiry created by the Action shows it in Persona; `validateInquiry` accepts the inquiry | unverified |
 | 21 | `VAULT_MIN_LEVEL` secret behaviour | With it unset the Vault scope is withheld and no Persona redirect occurs; with `18plus_estimated` an unverified user requesting the Vault scope is redirected to Persona | unverified |
 | 22 | `getAccessToken` during Server Component render | Persists the refreshed token set (otherwise every render refreshes, and with refresh-token rotation a rotated token can be lost); verify a verified user is not shown the interstitial after a refresh | unverified |
+
+## Logout, SSO and local development
+
+- The storefront logout route is `/auth/logout`.
+- The application's **Allowed Logout URLs** must include the exact `APP_BASE_URL` origin; for local development that is `http://localhost:3000`.
 
 ## Troubleshooting
 
 - **Gated scope missing though the user is verified:** check Step 3 (grant includes the gated scope), Step 5 (scope in the policy for that audience), and RBAC (Step 1). Target scopes are filtered by grant and RBAC after Actions finish and unauthorized scopes drop silently.
 - **Refresh returns the wrong audience or no token:** the audience is missing from `refresh_token.policies`, the API lacks Allow Skipping User Consent or Allow Offline Access, the app is not first-party, or `offline_access` was not requested at login. Policies for unknown audiences are silently ignored.
-- **Persona redirect loop:** the Action must read `event.request.query['inquiry-id']` (hyphenated); confirm one Action only is bound and `onContinuePostLogin` deployed; check Action logs.
-- **Persona rejects the return redirect:** Step 7, allowed domain.
+- **Persona redirect loop:** `onContinuePostLogin` reads the inquiry ID only from `event.transaction.metadata` (the returning query string is ignored). Confirm the metadata was set before the redirect, only one age-verification Action is bound, and `onContinuePostLogin` is exported and deployed; check Action logs.
+- **User does not return to Auth0 after Persona:** check that `auth0-domain` equals `event.request.hostname` and that the inquiry ID was stored in transaction metadata before the redirect (Step 7).
 - **Persona API 401/400/404:** wrong key environment; missing `Persona-Version` header; endpoint must be `https://api.withpersona.com/api/v1/inquiries/{id}?include=verifications` (`docs/slice2a-persona-flow-confirmation.md`).
 - **No `osa/*` claims on a token:** you are inspecting the ID token, or the token came from a request that matched no gated scope and was minted from an empty record (claims all false is correct for a never-verified user).
 - **Redirect on a refresh:** impossible by design; the Trigger rule must exclude `oauth2-refresh-token`. If seen, the protocol check is wrong.

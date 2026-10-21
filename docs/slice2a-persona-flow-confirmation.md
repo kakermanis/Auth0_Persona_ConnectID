@@ -1,34 +1,44 @@
 # Slice 2a: Persona API Flow Confirmation
 
-**Owner:** `persona-specialist`. **Scope:** Persona API facts the Slice 2a Auth0 Post-Login Action depends on: hosted-UI redirect, `/continue` return, server-side inquiry fetch, status semantics, validation inputs, and what the API does and does not expose for method and age outcome. For the design and decisions see `docs/slice2a-design-note.md` (sections "Verification model, stored record, and token contract", "Step-up flow: Action-orchestrated, website decides from token claims", "Persona configuration: per age threshold, config-only extension", and "Acceptance Criteria"); for the method-to-level mapping, field paths and open items see `docs/slice2a-persona-verification.md`.  
-**Status:** Documented API facts confirmed against current Persona docs (version 2026-09-29, checked 2026-10-14). Response shape for the selfie and ConnectID paths on the 16+ template observed in the Sandbox; the 18+ template, failing or under-age runs and government ID are unobserved and tracked in `docs/slice2a-persona-verification.md`.
+**Owner:** `persona-specialist`. **Scope:** Persona API facts the Slice 2a Auth0 Post-Login Action depends on: inquiry creation, hand-off to Persona, `/continue` return, server-side inquiry fetch, status semantics, validation inputs, and what the API does and does not expose for method and age outcome. For the design and decisions see `docs/slice2a-design-note.md` (sections "Verification model, stored record, and token contract", "Step-up flow: Action-orchestrated, website decides from token claims", "Persona configuration: per age threshold, config-only extension", and "Acceptance Criteria"); for the method-to-level mapping, field paths and open items see `docs/slice2a-persona-verification.md`.  
+**Status:** Documented API facts confirmed against current Persona docs (version 2026-09-29, checked 2026-10-14). The `auth0-verify` hand-off endpoint is expert-supplied and unconfirmed (section 1). Response shape for the selfie and ConnectID paths on the 16+ template observed in the Sandbox; the 18+ template, failing or under-age runs and government ID are unobserved and tracked in `docs/slice2a-persona-verification.md`.
 
 ---
 
 ## Role of Persona in the design
 
-The Auth0 Post-Login Action is the only component that talks to Persona: it redirects the user out, handles the return on `/continue`, and fetches the inquiry server-side. The Action computes the verification level only from that fetched inquiry. URL parameters are never evidence; only `inquiry-id` is read from the callback. Any Persona-supplied or URL-supplied hint (including a `connect-id-over-16` style redirect-URL value) is unsigned and never evidence.
+The Auth0 Post-Login Action is the only component that talks to Persona: it creates the inquiry, sends the user to Persona, handles the return on `/continue`, and fetches the inquiry server-side. The Action computes the verification level only from that fetched inquiry. URL parameters are never evidence, and any Persona-supplied or URL-supplied hint is unsigned and never evidence. The Action never reads a birthdate; the only age signal used is Persona's per-method over-16/over-18 outcome (section 4).
 
 There are two Persona inquiry templates, one per age threshold, held in Action secrets `PERSONA_TEMPLATE_ID_16PLUS` and `PERSONA_TEMPLATE_ID_18PLUS`. One template per threshold carries all methods (selfie, ConnectID, government ID; government ID has no observed age result and yields no level). The 18+ template is a clone of the 16+ template with an added inquiry field `connect_id_over_18`. Which template is used is chosen from the threshold the request requires (design note, section "Persona configuration: per age threshold, config-only extension").
 
-## 1. Hosted UI redirect (Action to Persona)
+## 1. Inquiry creation and hand-off (Action to Persona)
 
-Source: `https://docs.withpersona.com/hosted-flow-parameters.md`
+Creation source: `https://docs.withpersona.com/api-reference/inquiries/create-an-inquiry.md`. The hand-off endpoint is not in Persona's public docs (see below).
 
-- Base URL: `https://inquiry.withpersona.com/verify`.
-- `inquiry-template-id`: required to create a new inquiry; the threshold's template ID (`itmpl_...`).
-- `reference-id`: set to the Auth0 `user_id`. It is present on the fetched inquiry only when supplied at inquiry creation (a direct test link yields none), so the Action's redirect must always pass it. Persona creates an account if none matches, and inquiries with the same `reference-id` share an account. Do not combine with `account-id`.
-- `redirect-uri`: the Auth0 `/continue` URL for the tenant. Special characters must be escaped (`&` as `%26`); without it the success page has no continue button. A redirect-URI/domain allowlist applies (`https://docs.withpersona.com/hosted-flow-security.md`); how it is configured in the dashboard is a manual tenant step recorded in `docs/slice2a-auth0-dashboard-setup.md`, not restated here.
-- `environment-id` (optional): selects Sandbox vs Production.
-- Construction happens in the Action via `api.redirect.sendUserTo`; state travel is the Action's concern (design note, section "Step-up flow: Action-orchestrated, website decides from token claims").
+Create: `POST https://api.withpersona.com/api/v1/inquiries`, same auth and version/inflection headers as section 3.
+
+- `inquiry-template-id`: the threshold's template ID (`itmpl_...`).
+- `reference-id`: the Auth0 `user_id`, sent in the top-level `reference-id` field. Persona lists that field as deprecated; it still works in the user's existing inquiries. `meta.auto-create-account-reference-id` is the documented replacement and a later option. The reference-id exists on an inquiry only if supplied at creation, so it is always passed.
+- The create call has a timeout and fails closed. The returned inquiry ID is stored in Auth0 transaction metadata.
+
+Hand-off: the Action calls `api.redirect.sendUserTo` to
+
+`https://inquiry.withpersona.com/integrations/auth0-verify?inquiry-id=<id>&auth0-domain=<tenant host>`
+
+This endpoint and its parameters were supplied by a Persona technical expert and are not in Persona's public docs. It recovers Auth0's state and returns the user to the tenant's `/continue`. Auth0 state handling is the Action's concern (design note, section "Step-up flow: Action-orchestrated, website decides from token claims").
+
+To confirm live:
+
+- It recovers Auth0's state and returns to `/continue`.
+- It works with a fresh API-created inquiry and no session token.
+- Custom-domain handling for `auth0-domain`.
+- Sandbox vs Production behaviour.
 
 ## 2. Return on `/continue`
 
-Source: `https://docs.withpersona.com/hosted-flow-parameters.md`, `https://docs.withpersona.com/hosted-flow-redirecting-on-complete.md`
-
-- The documented callback parameter is `inquiry-id` (GET). The parameters page does not document a `status` parameter on the redirect. Treat `inquiry-id` as the only input; everything else is fetched.
-- The user can reach `/continue` without completing the inquiry, and the parameter proves nothing about the outcome. `onContinuePostLogin` therefore re-derives the threshold server-side and always fetches the inquiry (section 3).
-- How Auth0 exposes the query string inside `onContinuePostLogin` (`event.request.query` vs other) is an Auth0 detail for `auth0-specialist` to confirm in the tenant; it is not asserted here.
+- Nothing in the returning query string is trusted. The inquiry ID is read from transaction metadata, and the outcome is read only by the back-channel fetch in section 3.
+- The user can reach `/continue` without completing the inquiry, so `onContinuePostLogin` re-derives the threshold server-side and always fetches the inquiry.
+- How Auth0 exposes the request inside `onContinuePostLogin` is an Auth0 detail for `auth0-specialist`.
 
 ## 3. Server-side inquiry fetch
 
@@ -119,6 +129,7 @@ Settled by observation on the 16+ template: method discoverability for selfie an
 
 Still open, to verify after the build (UNOBSERVED), with run instructions in `docs/slice2a-persona-verification.md`:
 
+- The `auth0-verify` hand-off checks listed in section 1.
 - An 18+ selfie run and an 18+ ConnectID run (`connect_id_over_18`).
 - A failing or under-age run for each method, including whether under-age can be distinguished from a technical or fraud failure (gates whether a not-confirmed page can be built; design note, section "Open Questions / Risks").
 - 18+ paths are PROVISIONAL until an 18+ inquiry is inspected; `/vault` is not wired before then. The exact inspection step (`inspect` and `verifications` commands and what to look for) is in `docs/slice2a-persona-verification.md`, section "18+ paths are PROVISIONAL".
@@ -127,9 +138,7 @@ Still open, to verify after the build (UNOBSERVED), with run instructions in `do
 ## References
 
 - `docs/slice2a-design-note.md`; `docs/slice2a-persona-verification.md`; `docs/slice2a-auth0-dashboard-setup.md`
-- `https://docs.withpersona.com/hosted-flow-parameters.md`
-- `https://docs.withpersona.com/hosted-flow-redirecting-on-complete.md`
-- `https://docs.withpersona.com/hosted-flow-security.md`
+- `https://docs.withpersona.com/api-reference/inquiries/create-an-inquiry.md`
 - `https://docs.withpersona.com/api-reference/inquiries/retrieve-an-inquiry.md`
 - `https://docs.withpersona.com/model-lifecycle.md`
 - `https://docs.withpersona.com/verification-checks.md`
