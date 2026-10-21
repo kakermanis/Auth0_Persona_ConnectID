@@ -103,7 +103,10 @@ test("page (i): proceed link goes to SDK /auth/login with gated scope, audience,
   const p = new URL(logins[0], "http://x").searchParams;
   assert.equal(p.get("returnTo"), "/community");
   assert.equal(p.get("audience"), "https://api.kitsunekollective.demo/community-lounge");
-  assert.equal(p.get("scope"), "openid profile offline_access read:community_lounge write:community_lounge");
+  assert.equal(
+    p.get("scope"),
+    "openid profile email offline_access read:community_lounge write:community_lounge status:community_lounge",
+  );
   assert.equal(p.has("prompt"), false);
   assert.equal(p.has("acr_values"), false);
 });

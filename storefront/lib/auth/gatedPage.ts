@@ -11,10 +11,12 @@
  */
 import type { VerificationResult } from "@/lib/auth/session";
 import type { GateConfig } from "@/lib/auth/verificationConfig";
+import { tokenOptionsFor } from "@/lib/auth/gatedRefresh";
+import { LOGIN_AUTHORIZATION_PARAMETERS } from "@/lib/auth/loginParams";
 
 export type GatedPage = "content" | "interstitial" | "retry" | "unavailable";
 
-export function selectGatedPage(result: VerificationResult): GatedPage {
+function chooseGatedPage(result: VerificationResult): GatedPage {
   switch (result.status) {
     case "verified":
       return "content";
@@ -27,6 +29,26 @@ export function selectGatedPage(result: VerificationResult): GatedPage {
   }
 }
 
+export function selectGatedPage(result: VerificationResult): GatedPage {
+  const page = chooseGatedPage(result);
+  // DEBUG trail (remove before production): status and page only.
+  console.log(`[debug] gatedPage: status=${result.status} page=${page}`);
+  return page;
+}
+
+/**
+ * The step-up login scope: the global login scopes plus exactly what the
+ * guard's getAccessToken requests (gated + status scopes), from one shared
+ * source. The SDK reuses the callback token only when the login scope
+ * covers what getAccessToken later merges; any shortfall makes it discard
+ * the token and refresh instead.
+ */
+function stepUpLoginScope(config: GateConfig): string {
+  const globalScopes = LOGIN_AUTHORIZATION_PARAMETERS.scope.split(" ");
+  const guardScopes = tokenOptionsFor(config).scope.split(" ");
+  return [...globalScopes, ...guardScopes].join(" ");
+}
+
 /**
  * The only route to Auth0/Persona: the SDK's /auth/login with the audience,
  * the gated scopes and returnTo (Principle 6). Never sets `prompt` or
@@ -36,7 +58,9 @@ export function buildStepUpLoginHref(config: GateConfig): string {
   const params = new URLSearchParams({
     returnTo: config.route,
     audience: config.audience,
-    scope: ["openid", "profile", "offline_access", ...config.gatedScopes].join(" "),
+    scope: stepUpLoginScope(config),
   });
+  // DEBUG trail (remove before production): route only, no scope values.
+  console.log(`[debug] gatedPage: step-up href built route=${config.route}`);
   return `/auth/login?${params.toString()}`;
 }

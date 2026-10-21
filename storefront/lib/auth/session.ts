@@ -29,11 +29,8 @@ import {
   type DecodedAccessTokenClaims,
   type LastAttemptOutcome,
 } from "@/lib/auth/osaClaims";
-import {
-  buildTokenRequestScope,
-  resolveGateConfig,
-  type Threshold,
-} from "@/lib/auth/verificationConfig";
+import { tokenOptionsFor } from "@/lib/auth/gatedRefresh";
+import { resolveGateConfig, type Threshold } from "@/lib/auth/verificationConfig";
 
 /**
  * Resolves the current request's authenticated userId (the Auth0 `sub`
@@ -55,7 +52,7 @@ export async function resolveUserId(): Promise<string | null> {
  * accepts a bearer token. Returns null for anything that is not a JWT with
  * a JSON-object payload (e.g. an opaque access token).
  */
-function decodeJwtPayloadUnverified(token: string): DecodedAccessTokenClaims | null {
+export function decodeJwtPayloadUnverified(token: string): DecodedAccessTokenClaims | null {
   const parts = token.split(".");
   if (parts.length !== 3) {
     return null;
@@ -128,27 +125,33 @@ export async function resolveVerification(threshold: Threshold): Promise<Verific
   }
   const config = resolved.config;
 
+  // DEBUG trail (remove before production): outcomes and booleans only.
+  console.log(`[debug] resolveVerification: entry threshold=${threshold}`);
   const userId = await resolveUserId();
   if (userId === null) {
+    console.log("[debug] resolveVerification: outcome=unauthenticated");
     return { status: "unauthenticated" };
   }
 
   try {
-    const { token } = await auth0.getAccessToken({
-      audience: config.audience,
-      scope: buildTokenRequestScope(config),
-    });
+    const { token } = await auth0.getAccessToken(tokenOptionsFor(config));
     const payload = decodeJwtPayloadUnverified(token);
+    console.log(`[debug] resolveVerification: token decoded=${payload !== null}`);
     if (
       payload !== null &&
       audienceMatches(payload.aud, config.audience) &&
       scopeContains(payload.scope, config.gatedScopes) &&
       hasLevelClaim(payload, config.requiredClaim)
     ) {
+      console.log("[debug] resolveVerification: claims=held outcome=verified");
       return { status: "verified" };
     }
+    console.log("[debug] resolveVerification: claims=unmet outcome=unverified");
     return { status: "unverified", lastAttempt: readLastAttemptOutcome(payload, threshold) };
-  } catch {
+  } catch (error) {
+    console.log(
+      `[debug] resolveVerification: getAccessToken failed error=${error instanceof Error ? error.name : "unknown"} outcome=unverified`,
+    );
     // Fail closed: token unobtainable (audience unregistered, MRRT policy
     // missing, etc.) is treated as "level not held".
     return { status: "unverified", lastAttempt: null };
