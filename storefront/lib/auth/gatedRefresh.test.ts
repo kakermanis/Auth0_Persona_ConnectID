@@ -140,3 +140,17 @@ test("proxy and page guard pass identical options", async () => {
   assert.ok(resolved.ok);
   assert.deepEqual(proxyOptions, tokenOptionsFor(resolved.config));
 });
+
+test("proxy refreshes /vault with the page guard's 18plus options when VAULT_MIN_LEVEL is valid", async () => {
+  await proxy(requestFor("/vault", SESSION));
+  assert.equal(calls.length, 1);
+  const resolved = resolveGateConfig("18plus", { VAULT_MIN_LEVEL: "18plus_estimated" });
+  assert.ok(resolved.ok);
+  assert.deepEqual(calls[0][2], tokenOptionsFor(resolved.config));
+});
+
+test("proxy does not refresh /vault when VAULT_MIN_LEVEL is missing", async () => {
+  delete process.env.VAULT_MIN_LEVEL;
+  await proxy(requestFor("/vault", SESSION));
+  assert.equal(calls.length, 0);
+});

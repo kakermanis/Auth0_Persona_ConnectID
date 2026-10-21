@@ -1,20 +1,28 @@
 /**
- * Placeholder for the Tier 2 Collector's Vault (Slice 3). Header's
- * "Vault" link points here so it's never a broken link before that
- * slice's route-gated build-out lands — see docs/buildPlan.md Slice 3a/3b.
+ * storefront/app/vault/page.tsx
+ *
+ * Tier 2 Collector's Vault (18+), gated like /community: the guard
+ * (lib/auth/session.ts#resolveVerification("18plus")) reads the Vault
+ * audience token's osa/claims for the level in VAULT_MIN_LEVEL config.
+ * Missing or invalid VAULT_MIN_LEVEL fails closed (unavailable page).
+ * Rendering is shared with /community: components/GatedAreaPage.tsx.
+ *
+ * COPY NEEDS REVIEW: the interstitial intro below is neutral placeholder
+ * text, not statutory wording. osa-compliance-specialist to supply the
+ * Part 9 (s 108) wording.
  */
-import Link from "next/link";
+import { renderGatedArea, type GatedAreaCopy } from "@/components/GatedAreaPage";
 
-export default function VaultPlaceholderPage() {
-  return (
-    <main className="mx-auto max-w-2xl p-8 text-center">
-      <h1 className="text-3xl font-semibold">Collector&apos;s Vault</h1>
-      <p className="mt-4 text-[var(--text-secondary)]">
-        Coming soon. The Vault (18+ verified) launches in a future update.
-      </p>
-      <Link href="/catalog" className="mt-6 inline-block text-sm underline">
-        &larr; Back to catalog
-      </Link>
-    </main>
-  );
+const COPY: GatedAreaCopy = {
+  areaName: "Collector's Vault",
+  minAge: 18,
+  contentText:
+    "You now have access to the Vault. Vault content is coming in a future update.",
+  interstitialHeading: "Age check needed for the Collector's Vault",
+  introText:
+    "The Collector's Vault contains material that is restricted to adults under Australian online safety rules. To enter, we need to check that you are 18 or older. You do not have to: you can decline and keep browsing the rest of the store.",
+};
+
+export default async function VaultPage() {
+  return renderGatedArea("18plus", COPY);
 }
