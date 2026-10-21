@@ -1,104 +1,70 @@
 /**
  * storefront/lib/auth/osaClaims.ts
  *
- * *** NOT lib/store *** — this module is the caller-side seam for reading
- * the namespaced OSA assurance claims off a decoded access-token payload.
- * Per docs/slice2a-design-note.md (Decision 1 and Decision 6) and
- * docs/solutionArchitecture.md (Principle 4, Principle 8):
+ * *** NOT lib/store *** - caller-side seam for reading the namespaced OSA
+ * claims off a decoded audience access-token payload. Per
+ * docs/slice2a-design-note.md Decision 1 and docs/solutionArchitecture.md
+ * Principles 4, 8, 9:
  *
- *   - `acr`/`amr` are Auth0-reserved claim names and are NEVER set literally
- *     on any token in this project. The real ACR/AMR-equivalent data lives
- *     under namespaced custom claims (`OSA_ACR_CLAIM`, `OSA_AMR_CLAIM`
- *     below), and only on the ACCESS TOKEN for the relevant audience —
- *     never the ID token.
- *   - The `osa/claims` namespaced claim is the token-level mirror of the
- *     three independent `app_metadata` booleans (`16plus_estimated`,
- *     `16plus_verified`, `18plus_verified`) and is the most direct way to
- *     answer "does this caller hold at least this assurance level" without
- *     parsing/comparing ACR URN strings — this module gates on that object,
- *     per Principle 4's one-directional hierarchy
- *     (18plus_verified ⇒ 16plus_verified ⇒ 16plus_estimated).
+ *   - `acr`/`amr` are Auth0-reserved and never set literally; the data lives
+ *     under namespaced claims on the audience ACCESS TOKEN only.
+ *   - `osa/claims` carries four booleans (16plus_estimated, 16plus_verified,
+ *     18plus_estimated, 18plus_verified) that the Post-Login Action has
+ *     already closed over the hierarchy. The consumer does NOT re-derive
+ *     hierarchy: it reads exactly osa/claims[level] === true. Missing and
+ *     false are identical (unverified).
+ *   - `osa/last_attempt` is a routing hint (which unverified page to show),
+ *     never a verification signal. Method claims (osa/ivm, osa/amr) and the
+ *     provenance claims (osa/acr, osa/verification) are never gate inputs.
  *
- * Pure parsing/decision logic only — no Next.js imports, no Auth0 SDK
- * calls. Callers (e.g. lib/auth/session.ts) are responsible for obtaining
- * the actual access token and decoding its payload into a plain object
- * before calling functions here.
+ * Pure parsing only - no Next.js imports, no SDK calls.
  */
+
+import type { LevelName, Threshold } from "@/lib/auth/verificationConfig";
 
 /** Namespaced OSA claim names, per slice2a-design-note.md Decision 1. */
-export const OSA_ACR_CLAIM = "https://claims.kitsunekollective.demo/osa/acr";
-export const OSA_AMR_CLAIM = "https://claims.kitsunekollective.demo/osa/amr";
-export const OSA_CLAIMS_CLAIM = "https://claims.kitsunekollective.demo/osa/claims";
-export const OSA_VERIFICATION_CLAIM = "https://claims.kitsunekollective.demo/osa/verification";
+const NS = "https://claims.kitsunekollective.demo/osa/";
+export const OSA_ACR_CLAIM = `${NS}acr`;
+export const OSA_AMR_CLAIM = `${NS}amr`;
+export const OSA_IVM_CLAIM = `${NS}ivm`;
+export const OSA_CLAIMS_CLAIM = `${NS}claims`;
+export const OSA_VERIFICATION_CLAIM = `${NS}verification`;
+export const OSA_LAST_ATTEMPT_CLAIM = `${NS}last_attempt`;
 
-/** ACR URN for the 16+ estimated tier (facial-liveness), per Decision 1. */
-export const ACR_16PLUS_ESTIMATED =
-  "urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated";
-
-/**
- * The three independent OSA assurance booleans, mirrored onto the access
- * token's `osa/claims` namespaced claim from `app_metadata` at Post-Login
- * issuance time (Decision 1). Slice 2a only ever populates
- * `16plus_estimated`; `16plus_verified`/`18plus_verified` are structurally
- * present (per PRD §4.2) but not yet triggered by any flow.
- */
-export interface OsaClaimsRecord {
-  "16plus_estimated"?: boolean;
-  "16plus_verified"?: boolean;
-  "18plus_verified"?: boolean;
-}
+/** A decoded access-token payload; unknown fields are ignored. */
+export type DecodedAccessTokenClaims = Record<string, unknown>;
 
 /**
- * The subset of a decoded access-token payload this module reads. Callers
- * pass whatever they decoded; unknown/extra fields are ignored.
+ * True only if osa/claims is an object whose `level` entry is boolean true.
+ * Anything else (missing payload, missing/malformed claim, false, truthy
+ * non-boolean) is "not held". No hierarchy is applied here (Decision 1).
  */
-export interface DecodedAccessTokenClaims {
-  [OSA_ACR_CLAIM]?: unknown;
-  [OSA_AMR_CLAIM]?: unknown;
-  [OSA_CLAIMS_CLAIM]?: unknown;
-  [OSA_VERIFICATION_CLAIM]?: unknown;
-  [key: string]: unknown;
-}
-
-/**
- * Type guard narrowing an arbitrary decoded claim value into an
- * OsaClaimsRecord, tolerating a missing/malformed claim (e.g. an audience
- * that was never granted the claim at all) by treating it as "no claims
- * held" rather than throwing.
- */
-function toOsaClaimsRecord(value: unknown): OsaClaimsRecord {
-  if (typeof value !== "object" || value === null) {
-    return {};
-  }
-  const record = value as Record<string, unknown>;
-  return {
-    "16plus_estimated": record["16plus_estimated"] === true,
-    "16plus_verified": record["16plus_verified"] === true,
-    "18plus_verified": record["18plus_verified"] === true,
-  };
-}
-
-/**
- * Resolves whether a decoded access-token payload holds at least the 16+
- * estimated tier (or a higher tier per Principle 4's one-directional
- * hierarchy: 18plus_verified ⇒ 16plus_verified ⇒ 16plus_estimated).
- *
- * Gates on the `osa/claims` namespaced claim's booleans directly, rather
- * than string-comparing the `osa/acr` URN, per this module's header note.
- * A missing/malformed claims object (e.g. no session, or an access token
- * for an audience that was never granted OSA claims) resolves to `false` —
- * secure-by-default, consistent with the rest of this project's
- * verification-hierarchy handling (docs/solutionArchitecture.md
- * Principle 4).
- */
-export function hasAtLeast16PlusEstimated(claims: DecodedAccessTokenClaims | null | undefined): boolean {
-  if (!claims) {
+export function hasLevelClaim(
+  payload: DecodedAccessTokenClaims | null | undefined,
+  level: LevelName,
+): boolean {
+  if (!payload) return false;
+  const claims = payload[OSA_CLAIMS_CLAIM];
+  if (typeof claims !== "object" || claims === null || Array.isArray(claims)) {
     return false;
   }
-  const osaClaims = toOsaClaimsRecord(claims[OSA_CLAIMS_CLAIM]);
-  return (
-    osaClaims["16plus_estimated"] === true ||
-    osaClaims["16plus_verified"] === true ||
-    osaClaims["18plus_verified"] === true
-  );
+  return (claims as Record<string, unknown>)[level] === true;
+}
+
+export type LastAttemptOutcome = "not_of_age" | "inconclusive";
+
+/**
+ * Routing hint only: the recorded outcome for the requested threshold, or
+ * null. Never a verification signal.
+ */
+export function readLastAttemptOutcome(
+  payload: DecodedAccessTokenClaims | null | undefined,
+  threshold: Threshold,
+): LastAttemptOutcome | null {
+  if (!payload) return null;
+  const v = payload[OSA_LAST_ATTEMPT_CLAIM];
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const { threshold: t, outcome } = v as Record<string, unknown>;
+  if (t !== threshold) return null;
+  return outcome === "not_of_age" || outcome === "inconclusive" ? outcome : null;
 }

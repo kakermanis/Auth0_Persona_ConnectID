@@ -1,120 +1,101 @@
 /**
  * Unit tests for osaClaims.ts (Slice 2a-ii), against
- * docs/slice2a-design-note.md Decision 1 (namespaced claim shape) and
- * docs/solutionArchitecture.md Principle 4 (one-directional hierarchy).
+ * docs/slice2a-design-note.md Decision 1 (four booleans, token already
+ * carries the closure) and docs/slice2a-ii-test-plan.md Seam 4 / section 6.
  *
- * Uses constructed fake claim payloads only, per this slice's instruction
- * not to attempt a live Auth0 round-trip — the real tenant/Post-Login
- * Action isn't configured yet.
- *
- * Run with: node --test lib/auth/osaClaims.test.ts
+ * The consumer does NOT re-derive hierarchy: hasLevelClaim reads exactly
+ * osa/claims[level] === true.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  hasAtLeast16PlusEstimated,
+  hasLevelClaim,
+  readLastAttemptOutcome,
   OSA_ACR_CLAIM,
   OSA_AMR_CLAIM,
+  OSA_IVM_CLAIM,
   OSA_CLAIMS_CLAIM,
+  OSA_LAST_ATTEMPT_CLAIM,
   OSA_VERIFICATION_CLAIM,
-  ACR_16PLUS_ESTIMATED,
 } from "./osaClaims.ts";
 
-test("hasAtLeast16PlusEstimated: null/undefined claims (no session) -> false", () => {
-  assert.equal(hasAtLeast16PlusEstimated(null), false);
-  assert.equal(hasAtLeast16PlusEstimated(undefined), false);
+const ALL_FALSE = { "16plus_estimated": false, "16plus_verified": false, "18plus_estimated": false, "18plus_verified": false };
+// Payloads as minted (closure applied by the Action), per Decision 1 table.
+const CLOSURE = {
+  "16plus_estimated": { ...ALL_FALSE, "16plus_estimated": true },
+  "16plus_verified": { ...ALL_FALSE, "16plus_estimated": true, "16plus_verified": true },
+  "18plus_estimated": { ...ALL_FALSE, "16plus_estimated": true, "18plus_estimated": true },
+  "18plus_verified": { "16plus_estimated": true, "16plus_verified": true, "18plus_estimated": true, "18plus_verified": true },
+};
+
+test("hasLevelClaim: null/undefined payload -> false", () => {
+  assert.equal(hasLevelClaim(null, "16plus_estimated"), false);
+  assert.equal(hasLevelClaim(undefined, "16plus_estimated"), false);
 });
 
-test("hasAtLeast16PlusEstimated: token with no osa/claims claim at all -> false (fail closed)", () => {
-  assert.equal(hasAtLeast16PlusEstimated({ sub: "auth0|user-1" }), false);
+test("hasLevelClaim: missing osa/claims and all-false are identical (false)", () => {
+  assert.equal(hasLevelClaim({ sub: "a" }, "16plus_estimated"), false);
+  assert.equal(hasLevelClaim({ [OSA_CLAIMS_CLAIM]: ALL_FALSE }, "16plus_estimated"), false);
 });
 
-test("hasAtLeast16PlusEstimated: full finalized-design payload for 16plus_estimated -> true", () => {
-  // Shape per docs/slice2a-design-note.md Decision 1 / Decision 2 step 9.
-  const claims = {
-    sub: "auth0|user-12345",
-    scope: "read:community_lounge write:community_lounge",
-    [OSA_ACR_CLAIM]: ACR_16PLUS_ESTIMATED,
-    [OSA_AMR_CLAIM]: ["facliv"],
-    [OSA_CLAIMS_CLAIM]: {
-      "16plus_estimated": true,
-      "16plus_verified": false,
-      "18plus_verified": false,
-    },
-    [OSA_VERIFICATION_CLAIM]: {
-      "16plus_estimated": {
-        trust_framework: "au_osa_2021_part4a",
-        time: "2026-09-22T00:00:00.000Z",
-        method: "persona_facial",
-        provider: "persona",
-      },
-    },
-  };
-  assert.equal(hasAtLeast16PlusEstimated(claims), true);
+test("hasLevelClaim: every minted closure payload satisfies 16plus_estimated", () => {
+  for (const [held, claims] of Object.entries(CLOSURE)) {
+    assert.equal(hasLevelClaim({ [OSA_CLAIMS_CLAIM]: claims }, "16plus_estimated"), true, held);
+  }
 });
 
-test("hasAtLeast16PlusEstimated: osa/claims all false (authenticated, never stepped up) -> false", () => {
-  const claims = {
-    sub: "auth0|user-12345",
-    [OSA_CLAIMS_CLAIM]: {
-      "16plus_estimated": false,
-      "16plus_verified": false,
-      "18plus_verified": false,
-    },
-  };
-  assert.equal(hasAtLeast16PlusEstimated(claims), false);
+test("hasLevelClaim: incomparable levels are not inferred (16plus_verified vs 18plus_estimated)", () => {
+  assert.equal(hasLevelClaim({ [OSA_CLAIMS_CLAIM]: CLOSURE["16plus_verified"] }, "18plus_estimated"), false);
+  assert.equal(hasLevelClaim({ [OSA_CLAIMS_CLAIM]: CLOSURE["18plus_estimated"] }, "16plus_verified"), false);
 });
 
-test("hasAtLeast16PlusEstimated: higher tier (16plus_verified) satisfies the 16plus_estimated gate (one-directional hierarchy)", () => {
-  const claims = {
-    [OSA_CLAIMS_CLAIM]: {
-      "16plus_estimated": false,
-      "16plus_verified": true,
-      "18plus_verified": false,
-    },
-  };
-  assert.equal(hasAtLeast16PlusEstimated(claims), true);
+test("hasLevelClaim: no consumer-side hierarchy - a higher boolean alone does not satisfy a lower level", () => {
+  const handBuilt = { ...ALL_FALSE, "18plus_verified": true };
+  assert.equal(hasLevelClaim({ [OSA_CLAIMS_CLAIM]: handBuilt }, "16plus_estimated"), false);
+  assert.equal(hasLevelClaim({ [OSA_CLAIMS_CLAIM]: handBuilt }, "18plus_estimated"), false);
+  assert.equal(hasLevelClaim({ [OSA_CLAIMS_CLAIM]: handBuilt }, "18plus_verified"), true);
 });
 
-test("hasAtLeast16PlusEstimated: highest tier (18plus_verified) also satisfies the 16plus_estimated gate", () => {
-  const claims = {
-    [OSA_CLAIMS_CLAIM]: {
-      "16plus_estimated": false,
-      "16plus_verified": false,
-      "18plus_verified": true,
-    },
-  };
-  assert.equal(hasAtLeast16PlusEstimated(claims), true);
+test("hasLevelClaim: malformed osa/claims (not an object) -> false", () => {
+  for (const bad of ["not-an-object", null, 42, [], true]) {
+    assert.equal(hasLevelClaim({ [OSA_CLAIMS_CLAIM]: bad }, "16plus_estimated"), false);
+  }
 });
 
-test("hasAtLeast16PlusEstimated: malformed osa/claims (not an object) -> false (fail closed)", () => {
-  assert.equal(hasAtLeast16PlusEstimated({ [OSA_CLAIMS_CLAIM]: "not-an-object" }), false);
-  assert.equal(hasAtLeast16PlusEstimated({ [OSA_CLAIMS_CLAIM]: null }), false);
-  assert.equal(hasAtLeast16PlusEstimated({ [OSA_CLAIMS_CLAIM]: 42 }), false);
+test("hasLevelClaim: truthy-but-not-boolean-true values do not satisfy", () => {
+  for (const v of ["true", 1, {}, [true]]) {
+    assert.equal(hasLevelClaim({ [OSA_CLAIMS_CLAIM]: { "16plus_estimated": v } }, "16plus_estimated"), false);
+  }
 });
 
-test("hasAtLeast16PlusEstimated: adversarial truthy-but-not-boolean-true values do not satisfy the gate", () => {
-  // Guards against a naive truthiness check (`!!value`) accidentally
-  // treating a non-boolean-true claim (e.g. the string "true", or 1) as
-  // satisfying the gate — the design note's claim shape is a strict
-  // boolean, and this module compares with === true.
-  const claims = {
-    [OSA_CLAIMS_CLAIM]: {
-      "16plus_estimated": "true",
-      "16plus_verified": 1,
-      "18plus_verified": undefined,
-    },
-  };
-  assert.equal(hasAtLeast16PlusEstimated(claims), false);
-});
-
-test("literal acr/amr claim names never satisfy the gate — only the namespaced claim counts", () => {
-  // Regression guard for Decision 1's core point: acr/amr are Auth0-reserved
-  // and never set literally. A payload that (incorrectly) carries a literal
-  // acr/amr but no namespaced osa/claims must still resolve to false.
-  const claims = {
-    acr: ACR_16PLUS_ESTIMATED,
+test("literal acr/amr, provenance, method and last_attempt claims never satisfy the gate", () => {
+  const payload = {
+    acr: "urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated",
     amr: ["facliv"],
+    [OSA_ACR_CLAIM]: "urn:kitsunekollective:au:osa:2021:part9:18plus:verified",
+    [OSA_AMR_CLAIM]: ["facliv"],
+    [OSA_IVM_CLAIM]: ["phy"],
+    [OSA_VERIFICATION_CLAIM]: [{ level: "18plus_verified", method: "connectid" }],
+    [OSA_LAST_ATTEMPT_CLAIM]: { threshold: "16plus", outcome: "inconclusive" },
+    [OSA_CLAIMS_CLAIM]: ALL_FALSE,
   };
-  assert.equal(hasAtLeast16PlusEstimated(claims), false);
+  for (const level of ["16plus_estimated", "16plus_verified", "18plus_estimated", "18plus_verified"] as const) {
+    assert.equal(hasLevelClaim(payload, level), false, level);
+  }
+});
+
+test("readLastAttemptOutcome: returns outcome only for the requested threshold", () => {
+  const p = { [OSA_LAST_ATTEMPT_CLAIM]: { threshold: "16plus", outcome: "not_of_age" } };
+  assert.equal(readLastAttemptOutcome(p, "16plus"), "not_of_age");
+  assert.equal(readLastAttemptOutcome(p, "18plus"), null);
+  const q = { [OSA_LAST_ATTEMPT_CLAIM]: { threshold: "16plus", outcome: "inconclusive" } };
+  assert.equal(readLastAttemptOutcome(q, "16plus"), "inconclusive");
+});
+
+test("readLastAttemptOutcome: absent, malformed or unknown values -> null", () => {
+  assert.equal(readLastAttemptOutcome(null, "16plus"), null);
+  assert.equal(readLastAttemptOutcome({}, "16plus"), null);
+  for (const bad of ["x", 1, null, [], { threshold: "16plus" }, { threshold: "16plus", outcome: "too_young" }]) {
+    assert.equal(readLastAttemptOutcome({ [OSA_LAST_ATTEMPT_CLAIM]: bad }, "16plus"), null);
+  }
 });

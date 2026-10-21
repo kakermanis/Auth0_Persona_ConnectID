@@ -23,7 +23,17 @@
  */
 
 import { auth0 } from "@/lib/auth0";
-import { hasAtLeast16PlusEstimated, type DecodedAccessTokenClaims } from "@/lib/auth/osaClaims";
+import {
+  hasLevelClaim,
+  readLastAttemptOutcome,
+  type DecodedAccessTokenClaims,
+  type LastAttemptOutcome,
+} from "@/lib/auth/osaClaims";
+import {
+  buildTokenRequestScope,
+  resolveGateConfig,
+  type Threshold,
+} from "@/lib/auth/verificationConfig";
 
 /**
  * Resolves the current request's authenticated userId (the Auth0 `sub`
@@ -36,22 +46,14 @@ export async function resolveUserId(): Promise<string | null> {
 }
 
 /**
- * The Community Lounge API audience/scopes, per
- * docs/slice2a-design-note.md Decision 6 and Decision 1. This is the only
- * access-token audience the `/community` guard requests.
- */
-const COMMUNITY_LOUNGE_AUDIENCE = "https://api.kitsunekollective.demo/community-lounge";
-const COMMUNITY_LOUNGE_SCOPE = "read:community_lounge write:community_lounge";
-
-/**
  * Decodes a JWT's payload (base64url, middle segment) WITHOUT verifying
- * its signature. This is safe here specifically because the token was
- * just returned by `auth0.getAccessToken(...)` from this server's own
- * validated session — we are reading claims off a token we ourselves
- * obtained from Auth0 over an authenticated channel, not accepting an
- * externally-supplied token that needs signature verification. Returns
- * null if the value isn't a 3-segment JWT (e.g. an opaque access token —
- * see resolveCommunityVerification's doc comment on that failure mode).
+ * its signature. DEFERRED, ACCEPTED GAP (docs/slice2a-design-note.md
+ * criterion F): the token was just returned by `auth0.getAccessToken(...)`
+ * from this server's own validated session, so we read claims off a token
+ * we ourselves obtained from Auth0, not an externally supplied one.
+ * Signature verification becomes mandatory before any API or MCP endpoint
+ * accepts a bearer token. Returns null for anything that is not a JWT with
+ * a JSON-object payload (e.g. an opaque access token).
  */
 function decodeJwtPayloadUnverified(token: string): DecodedAccessTokenClaims | null {
   const parts = token.split(".");
@@ -62,75 +64,94 @@ function decodeJwtPayloadUnverified(token: string): DecodedAccessTokenClaims | n
     const base64url = parts[1].replace(/-/g, "+").replace(/_/g, "/");
     const json = Buffer.from(base64url, "base64").toString("utf8");
     const parsed = JSON.parse(json);
-    return typeof parsed === "object" && parsed !== null ? parsed : null;
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed : null;
   } catch {
     return null;
   }
 }
 
 /**
- * The `/community` route guard's verification outcome, per
- * docs/slice2a-design-note.md ("Implications for Slice 2a-ii
- * Implementation").
- *   - "unauthenticated": no session at all.
- *   - "insufficient": session exists, but the Community Lounge API access
- *     token does not carry `osa/claims.16plus_estimated` (or higher).
- *   - "verified": session exists and holds at least 16+ estimated.
+ * Guard outcome for a gated route (docs/slice2a-design-note.md Decision 2):
+ *   - "unauthenticated": no session; the page renders the same page (i)
+ *     flow (login first, via the SDK /auth/login).
+ *   - "unverified": session, but the audience token does not prove the
+ *     required level. Missing and false claims are identical. `lastAttempt`
+ *     is the osa/last_attempt routing hint for this threshold (which
+ *     unverified page to show) and NEVER a verification signal.
+ *   - "verified": aud + scope + osa/claims[required level] all hold.
+ *   - "config_error": the level requirement is misconfigured (e.g.
+ *     VAULT_MIN_LEVEL missing/invalid). Fails closed: deny for everyone,
+ *     no Persona/login redirect offered.
  */
-export type CommunityVerificationStatus = "unauthenticated" | "insufficient" | "verified";
+export type VerificationResult =
+  | { status: "unauthenticated" }
+  | { status: "unverified"; lastAttempt: LastAttemptOutcome | null }
+  | { status: "verified" }
+  | { status: "config_error" };
+
+function audienceMatches(aud: unknown, audience: string): boolean {
+  if (typeof aud === "string") return aud === audience;
+  return Array.isArray(aud) && aud.includes(audience);
+}
+
+function scopeContains(scope: unknown, required: string[]): boolean {
+  if (typeof scope !== "string") return false;
+  const granted = scope.split(" ");
+  return required.every((s) => granted.includes(s));
+}
 
 /**
- * Resolves the current request's Community Lounge access for the
- * `/community` route guard, per docs/slice2a-design-note.md Decision 6
- * ("Where the OSA claims attach") and Principle 4 of
- * docs/solutionArchitecture.md (verification/claims hierarchy).
+ * Level-parameterised guard for gated routes (/community = "16plus",
+ * /vault = "18plus", the latter's level from VAULT_MIN_LEVEL config).
  *
- * Acquires an access token scoped to the Community Lounge API audience via
- * `auth0.getAccessToken({ audience, scope })` (confirmed present on the
- * installed @auth0/nextjs-auth0 v4.29.0 Auth0Client — see
- * node_modules/@auth0/nextjs-auth0/dist/types/index.d.ts's
- * `GetAccessTokenOptions`), then decodes its payload to check the
- * namespaced `osa/claims` claim.
+ * Lazily calls `auth0.getAccessToken({ audience, scope })` with the
+ * audience's gated scopes plus its status scope (the status scope means a
+ * token is always obtainable and the Action always runs; the Action
+ * withholds the gated scope from users who do not hold the level). The
+ * client's authorizationParameters stay audience-less. Then decodes the
+ * payload and checks aud + scope + osa/claims[requiredClaim] === true.
  *
- * OPEN QUESTION, DELIBERATELY NOT RESOLVED HERE (per this project's
- * verify-before-trusting discipline — do not guess at unverified SDK/tenant
- * behavior): the real Auth0 tenant's Community Lounge API and Post-Login
- * Action are not yet configured (docs/slice2a-auth0-dashboard-setup.md is
- * still in progress as of this writing). It is not yet verified against a
- * real tenant:
- *   - exactly how `getAccessToken` surfaces a failure when the requested
- *     audience isn't registered yet (throws vs. returns a token for a
- *     different/default audience vs. returns an opaque non-JWT token);
- *   - whether an authenticated user with NO OSA claims at all (never
- *     stepped up) gets a token missing the `osa/claims` claim entirely, or
- *     an error instead.
- * This function is written to fail closed for every case it cannot
- * positively confirm as "verified" — any thrown error, any non-JWT
- * (opaque) token, or a JWT missing/false `osa/claims.16plus_estimated`
- * (and higher) all resolve to "insufficient", never "verified". This
- * fail-closed behavior should be re-verified against the real tenant
- * once Slice 2a-i dashboard setup is complete, per Decision 6's own
- * "verify against an actual issued token" caveat
- * (docs/slice2a-auth0-dashboard-setup.md Step 5).
+ * Fails closed: any thrown error, opaque/malformed token, missing claim or
+ * wrong audience/scope resolves to "unverified", never "verified".
+ * Method claims (osa/ivm, osa/amr) and osa/last_attempt are never gate
+ * inputs. The consumer does not re-derive the level hierarchy: the token
+ * already carries the closure as four booleans.
  */
-export async function resolveCommunityVerification(): Promise<CommunityVerificationStatus> {
+export async function resolveVerification(threshold: Threshold): Promise<VerificationResult> {
+  const resolved = resolveGateConfig(threshold, { VAULT_MIN_LEVEL: process.env.VAULT_MIN_LEVEL });
+  if (!resolved.ok) {
+    // No user data in this log line (design note Decision 1).
+    console.error(
+      "Guard configuration error: VAULT_MIN_LEVEL is missing or not a recognised level name; access denied.",
+    );
+    return { status: "config_error" };
+  }
+  const config = resolved.config;
+
   const userId = await resolveUserId();
   if (userId === null) {
-    return "unauthenticated";
+    return { status: "unauthenticated" };
   }
 
   try {
     const { token } = await auth0.getAccessToken({
-      audience: COMMUNITY_LOUNGE_AUDIENCE,
-      scope: COMMUNITY_LOUNGE_SCOPE,
+      audience: config.audience,
+      scope: buildTokenRequestScope(config),
     });
-    const claims = decodeJwtPayloadUnverified(token);
-    return hasAtLeast16PlusEstimated(claims) ? "verified" : "insufficient";
+    const payload = decodeJwtPayloadUnverified(token);
+    if (
+      payload !== null &&
+      audienceMatches(payload.aud, config.audience) &&
+      scopeContains(payload.scope, config.gatedScopes) &&
+      hasLevelClaim(payload, config.requiredClaim)
+    ) {
+      return { status: "verified" };
+    }
+    return { status: "unverified", lastAttempt: readLastAttemptOutcome(payload, threshold) };
   } catch {
-    // Fail closed — see this function's doc comment on the open question
-    // around exactly how getAccessToken fails once/if the Community
-    // Lounge API audience isn't registered in the real tenant yet.
-    return "insufficient";
+    // Fail closed: token unobtainable (audience unregistered, MRRT policy
+    // missing, etc.) is treated as "level not held".
+    return { status: "unverified", lastAttempt: null };
   }
 }
 

@@ -1,101 +1,152 @@
 /**
  * storefront/app/community/page.tsx
  *
- * Slice 2a-ii route gate for the Tier 1 Community Fan Lounge, per
- * docs/slice2a-design-note.md ("Implications for Slice 2a-ii
- * Implementation") and docs/solutionArchitecture.md Principle 6
- * (post-login return-to-origin) and Principle 8 (resource-server/audience
- * boundary — the Community Lounge API access token, not the ID token,
- * carries the namespaced OSA claims this gate checks).
+ * Slice 2a-ii route gate for the Tier 1 Community Fan Lounge (16+, Online
+ * Safety Act Part 4A), per docs/slice2a-design-note.md Decision 2 and
+ * criteria B and G, and docs/solutionArchitecture.md Principles 6, 8, 9.
  *
- * This is the thin backstop the design note describes: the real step-up
- * choreography (redirect to Persona, back-channel validation, writing
- * app_metadata, minting the namespaced claims) lives in the Auth0
- * Post-Login Action (auth0-specialist's scope, per
- * docs/slice2a-auth0-dashboard-setup.md) — this page only decides, from
- * the already-issued Community Lounge API access token, whether to let
- * the request through or send it to step-up / rejection.
+ * The website only DECIDES from token claims; the step-up itself (Persona
+ * redirect, validation, app_metadata write, claim minting) is orchestrated
+ * entirely by the Auth0 Post-Login Action. The guard
+ * (lib/auth/session.ts#resolveVerification) lazily obtains the Community
+ * audience access token and checks aud + scope + osa/claims['16plus_estimated'].
  *
- * Three outcomes (see lib/auth/session.ts#resolveCommunityVerification):
- *   - "unauthenticated": no session at all -> render an in-page
- *     interstitial explaining the OSA 16+ requirement, with a single
- *     explicit button/link the user must click to begin step-up. Only on
- *     click does the browser navigate to /auth/login, requesting the
- *     Community Lounge audience/scope via `audience` and `scope` query
- *     parameters (forwarded to Auth0's /authorize as authorization
- *     parameters by the SDK's login route - see lib/auth0.ts's Auth0Client
- *     / the SDK's handleLogin, which passes through any query param other
- *     than returnTo/challengeMode/max_age), with `returnTo` set to this
- *     page per Principle 6.
- *   - "insufficient": session exists but lacks the 16+ estimated claim (or
- *     higher) on the Community Lounge access token -> same in-page
- *     interstitial and click-through /auth/login URL. The Post-Login
- *     Action (not this page) is what actually routes an
- *     insufficiently-verified, already-logged-in user onward to Persona.
- *   - "verified": render the Lounge. Real content is Slice 2b's scope;
- *     this is a placeholder confirming the gate passed.
+ * Presentations (lib/auth/gatedPage.ts#selectGatedPage):
+ *   - content: verified -> generic "you now have access" page. No
+ *     social-feed UI (Slice 2b).
+ *   - interstitial (page (i)): unauthenticated or level not held -> plain-
+ *     language Online Safety Act explanation and per-method disclosure.
+ *     No auto-redirect: the only route to Auth0/Persona is the user's click
+ *     on "Agree and proceed", which goes to the SDK's /auth/login with the
+ *     gated scope, audience and returnTo (Principle 6). An equal-weight "Go
+ *     back to the storefront" link sits beside it.
+ *   - retry (page (iii)): a recorded non-success hint -> the neutral "we
+ *     couldn't complete the check, you can try again" message above the
+ *     same page (i) interstitial. The hint is routing only, never shown or
+ *     treated as verification.
+ *   - unavailable: guard configuration error; fails closed, no way forward.
  *
- * Per docs/slice2a-design-note.md Decision 2 / "Implications for Slice
- * 2a-ii Implementation": the interstitial is rendered directly on
- * /community rather than an automatic redirect(), so the user gets a
- * plain-language explanation and an explicit, deliberate click before any
- * navigation to Auth0/Persona occurs. The step-up trigger is the requested
- * Community Lounge audience/scope (not acr_values per the 2026-09-22
- * decision correction), which determines whether the Auth0 Post-Login
- * Action's verification gate runs. This is distinct from
- * /statutory-restriction (app/statutory-restriction/page.tsx), which
- * explains a post-verification *failure* rather than the pre-verification
- * rationale — the two pages must not be merged.
- *
- * Content behind the gate (Slice 2b) is out of scope here.
+ * Page (ii) (/age-check-not-confirmed) is deliberately NOT built until a
+ * failing run has been observed (Open Question 6); page (iii) serves every
+ * non-success outcome. Plain login and all other pages stay ungated.
  */
 import Link from "next/link";
-import { resolveCommunityVerification } from "@/lib/auth/session";
+import { resolveVerification } from "@/lib/auth/session";
+import { selectGatedPage, buildStepUpLoginHref } from "@/lib/auth/gatedPage";
+import { resolveGateConfig } from "@/lib/auth/verificationConfig";
 
-function buildStepUpLoginUrl(): string {
-  const params = new URLSearchParams({
-    returnTo: "/community",
-    audience: "https://api.kitsunekollective.demo/community-lounge",
-    scope: "openid profile read:community_lounge write:community_lounge",
-  });
-  return `/auth/login?${params.toString()}`;
-}
+// Both actions share one class string so neither carries more weight.
+const ACTION_CLASS = "inline-block rounded border px-4 py-2 text-sm underline";
 
 export default async function CommunityPage() {
-  const status = await resolveCommunityVerification();
+  const result = await resolveVerification("16plus");
+  const page = selectGatedPage(result);
 
-  if (status === "unauthenticated" || status === "insufficient") {
+  if (page === "content") {
     return (
       <main className="mx-auto max-w-2xl p-8 text-center">
-        <h1 className="text-3xl font-semibold">Verify Your Age to Continue</h1>
+        <h1 className="text-3xl font-semibold">Community Lounge</h1>
         <p className="mt-4 text-[var(--text-secondary)]">
-          Under Australia&apos;s Online Safety Act 2021 (Part 4A), the
-          Community Fan Lounge is an age-restricted social space: to join,
-          we need to confirm you&apos;re 16 or older. Clicking below will
-          take you to a quick, one-time facial age-estimation check — no
-          document or account details are required, and no photo or
-          biometric data is kept afterwards.
+          You now have access to the community. Lounge content is coming in a
+          future update.
         </p>
-        <Link
-          href={buildStepUpLoginUrl()}
-          className="mt-6 inline-block text-sm underline"
-        >
-          Verify my age to enter the Lounge
+        <Link href="/catalog" className="mt-6 inline-block text-sm underline">
+          &larr; Back to catalog
         </Link>
       </main>
     );
   }
 
+  if (page === "unavailable") {
+    return (
+      <main className="mx-auto max-w-2xl p-8 text-center">
+        <h1 className="text-3xl font-semibold">Community Lounge unavailable</h1>
+        <p className="mt-4 text-[var(--text-secondary)]">
+          This area is temporarily unavailable.
+        </p>
+        <Link href="/" className="mt-6 inline-block text-sm underline">
+          Go back to the storefront
+        </Link>
+      </main>
+    );
+  }
+
+  // The 16+ config has no failure mode; narrow for the type checker.
+  const resolved = resolveGateConfig("16plus", {});
+  if (!resolved.ok) {
+    throw new Error("16plus gate configuration unavailable");
+  }
+  const loginHref = buildStepUpLoginHref(resolved.config);
+
   return (
-    <main className="mx-auto max-w-2xl p-8 text-center">
-      <h1 className="text-3xl font-semibold">Community Lounge</h1>
+    <main className="mx-auto max-w-2xl p-8">
+      {page === "retry" && (
+        <p role="status" className="mb-6 rounded border p-4 text-center">
+          We couldn&apos;t complete the check. You can try again below.
+        </p>
+      )}
+
+      <h1 className="text-3xl font-semibold text-center">
+        Age check needed for the Community Lounge
+      </h1>
+
       <p className="mt-4 text-[var(--text-secondary)]">
-        Verified — welcome to the Fan Lounge (16+ estimated). Lounge content
-        itself is a future update (Slice 2b).
+        Under Australia&apos;s Online Safety Act 2021 (Part 4A), social media
+        services like the Community Lounge must take reasonable steps to
+        stop people under 16 from having an account. To join, we need to
+        check that you are 16 or older. You do not have to: you can decline
+        and keep browsing the rest of the store.
       </p>
-      <Link href="/catalog" className="mt-6 inline-block text-sm underline">
-        &larr; Back to catalog
-      </Link>
+
+      <h2 className="mt-6 text-xl font-semibold">Who handles your data</h2>
+      <p className="mt-2 text-[var(--text-secondary)]">
+        The check is run by Persona, a third party. Persona (not this store)
+        collects the biometric or document data described below. Persona
+        destroys that data after the check. This site keeps only the
+        result of the check (for a selfie this is an age estimate, not a
+        verified age), the method you used, the inquiry ID and the date. The
+        method is kept as a record of the choice you made; it is not used to
+        decide access.
+      </p>
+
+      <h2 className="mt-6 text-xl font-semibold">Choose how to be checked</h2>
+      <p className="mt-2 text-[var(--text-secondary)]">
+        You pick one on Persona&apos;s page after you agree. All three are
+        equal choices and none is selected for you.
+      </p>
+      <ul className="mt-3 space-y-3">
+        <li data-method="selfie" className="rounded border p-4">
+          <strong>Selfie age estimate.</strong> Persona collects a live
+          selfie (photo or video) and uses it to estimate whether you are
+          16 or older. This is an estimate, not proof of your age.
+        </li>
+        <li data-method="connectid" className="rounded border p-4">
+          <strong>ConnectID.</strong> Persona collects, through your bank
+          via ConnectID, a yes or no confirmation that you are 16 or older.
+          You need an Australian bank account at a participating bank.
+        </li>
+        <li data-method="government_id" className="rounded border p-4">
+          <strong>Government ID.</strong> Persona collects a photo of your
+          government-issued identity document and, as part of checking it,
+          may collect a selfie.
+          <p
+            data-notice="government-id-not-accepted"
+            className="mt-2 text-sm"
+          >
+            Government ID is not yet accepted in this demo, and the check may
+            not complete. You can use selfie or ConnectID instead.
+          </p>
+        </li>
+      </ul>
+
+      <div className="mt-8 flex items-center justify-center gap-4">
+        <a href={loginHref} className={ACTION_CLASS}>
+          Agree and proceed to verification
+        </a>
+        <Link href="/" className={ACTION_CLASS}>
+          Go back to the storefront
+        </Link>
+      </div>
     </main>
   );
 }

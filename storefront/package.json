@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-test-module-mocks --import=./test-support/register-alias-loader.mjs --test lib/store/*.test.ts lib/auth/*.test.ts app/api/*/route.test.ts app/api/*/*/route.test.ts",
+    "test": "node --experimental-test-module-mocks --import=./test-support/register-alias-loader.mjs --test lib/store/*.test.ts lib/auth/*.test.ts app/community/*.test.ts app/api/*/route.test.ts app/api/*/*/route.test.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

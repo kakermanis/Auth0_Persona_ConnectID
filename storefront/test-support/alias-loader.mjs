@@ -15,6 +15,7 @@
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 
 const projectRoot = path.resolve(import.meta.dirname, "..");
 
@@ -34,6 +35,28 @@ function resolveExtension(absPathNoExt) {
   return absPathNoExt; // let nextResolve produce the real error if truly missing
 }
 
+/**
+ * Plain Node cannot run JSX. For .tsx files (page/component render tests),
+ * transpile with the project's own TypeScript using the automatic JSX
+ * runtime. Test tooling only; the Next.js app never goes through this.
+ */
+export async function load(url, context, nextLoad) {
+  if (url.endsWith(".tsx")) {
+    const ts = (await import("typescript")).default;
+    const source = await readFile(new URL(url), "utf8");
+    const out = ts.transpileModule(source, {
+      fileName: new URL(url).pathname,
+      compilerOptions: {
+        jsx: ts.JsxEmit.ReactJSX,
+        module: ts.ModuleKind.ESNext,
+        target: ts.ScriptTarget.ES2022,
+      },
+    });
+    return { format: "module", source: out.outputText, shortCircuit: true };
+  }
+  return nextLoad(url, context);
+}
+
 export async function resolve(specifier, context, nextResolve) {
   if (specifier.startsWith("@/")) {
     const target = path.join(projectRoot, specifier.slice(2));
@@ -44,8 +67,8 @@ export async function resolve(specifier, context, nextResolve) {
   // plain `node --test` (no bundler) needs the explicit ".js" extension.
   // This rewrite is test-tooling-only — it does not affect the actual
   // Next.js app, which never goes through this loader.
-  if (specifier === "next/server") {
-    return nextResolve("next/server.js", context);
+  if (specifier === "next/server" || specifier === "next/link") {
+    return nextResolve(specifier + ".js", context);
   }
   return nextResolve(specifier, context);
 }
