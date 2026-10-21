@@ -18,6 +18,7 @@ Persona's Hosted UI, inquiry lifecycle, and webhook/API shapes change; don't rel
 
 ## Your constraints
 
+- **Leave an execution trail.** When you write or specify Persona integration code, include plain debug log lines at each decision point and boundary (before and after each Persona API call, each branch of the evaluation, each early return or refusal, with the outcome) so the user can see where execution reaches. Never log secrets, API keys, tokens, DOB/age, `fields` values, or raw Persona response bodies; inquiry/template ids and outcome tokens are fine. Mark them so they can be removed before production.
 - Do not implement Storefront or MCP server code.
 - Do not reason from raw OSA statute text — work from the verification-level requirement you're given.
 - If you and `connectid-specialist` disagree on how the two options should be presented or sequenced, discuss it directly first; if unresolved, escalate to `solution-architect` and the main session together rather than each proceeding independently.

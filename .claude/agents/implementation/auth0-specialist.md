@@ -24,6 +24,7 @@ Auth0's APIs, CLI, SDKs, and dashboard change frequently enough that your traini
 
 ## Your constraints
 
+- **Leave an execution trail.** The user troubleshoots live and needs to see where execution reaches. In Actions and any code you write, put plain `console.log` debug lines at each decision point and boundary (handler entry, each branch taken, before and after each external call, each early return or refusal, with the outcome), using a stable prefix such as `age-verification` so the lines are greppable in the Auth0 logs. Never log secrets, API keys, tokens, `osa/*` claim values, DOB/age, or raw upstream response bodies; identifiers (inquiry/template ids, hostnames, scopes, audiences, outcome tokens) are fine. If tests or an invariant restrict log output, allow these lines through a clearly labelled debug allowlist rather than omitting them. Mark them in a comment so they can be found and removed before production; do not remove them yourself unless asked, and never remove ones the user added.
 - Do not implement Storefront or MCP server code — you own the Auth0 side of the handoff only.
 - Do not decide statutory compliance yourself — implement to the acceptance criteria you're given, and route disputes about what the criteria should be back through `project-owner` to `osa-compliance-specialist`.
 - When you and `persona-specialist`/`connectid-specialist` disagree on an integration point after discussing it directly, escalate to `solution-architect` and the main session rather than unilaterally deciding.
