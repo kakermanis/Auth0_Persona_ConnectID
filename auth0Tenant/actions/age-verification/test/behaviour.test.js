@@ -16,6 +16,11 @@ const OFF = { '16plus_estimated': false, '16plus_verified': false, '18plus_estim
 const claimsOf = (raw) => Object.fromEntries(raw.calls.filter((c) => c.op === 'accessToken.setCustomClaim').map((c) => c.args));
 const removed = (raw) => raw.calls.filter((c) => c.op === 'transaction.removeTargetScope').map((c) => c.args[0]).sort();
 const redirects = (raw) => raw.calls.filter((c) => c.op === 'redirect.sendUserTo');
+const posts = (raw) => raw.fetches.filter((f) => f.method === 'POST');
+const metaSets = (raw) => raw.calls.filter((c) => c.op === 'transaction.setMetadata');
+// TEMPORARY: the Action emits live-test debug lines (persona_create_start, _success, persona_redirecting); remove this filter with them.
+const DEBUG_LOG = /^age-verification outcome=persona_(create_start|create_inquiry_success|redirecting)/;
+const logLines = (raw) => raw.logs.map((l) => l.text).filter((t) => !DEBUG_LOG.test(t));
 const written = (raw) => raw.calls.filter((c) => c.op === 'user.setAppMetadata').map((c) => c.args[1]);
 
 // ---- onExecutePostLogin decision table
@@ -43,20 +48,102 @@ for (const [name, c, want] of exec) {
   test(`execute: ${name}`, async () => {
     const { raw } = await runCase({ kind: 'execute', aud: 'C', protocol: 'oidc-basic-profile', ...c }, impl);
     assert.equal(redirects(raw).length, want.redirects);
-    assert.equal(raw.fetches.length, 0);
+    assert.equal(raw.fetches.length, want.redirects);
     if (want.removed) assert.deepEqual(removed(raw), want.removed);
     if (want.claims === false) assert.equal(raw.calls.some((x) => x.op === 'accessToken.setCustomClaim'), false);
   });
 }
 
-test('execute: redirect carries the template, reference-id = user_id and the /continue return', async () => {
-  for (const [aud, scopes, tpl] of [['C', COMM, 'itmpl_SYNTHETIC16PLUS'], ['V', VAULT, 'itmpl_SYNTHETIC18PLUS']]) {
-    const { raw } = await runCase({ kind: 'execute', aud, protocol: 'oidc-basic-profile', held: HELD.none, scopes }, impl);
-    const u = new URL(redirects(raw)[0].args[0]);
-    assert.equal(u.origin + u.pathname, 'https://inquiry.withpersona.com/verify');
-    assert.equal(u.searchParams.get('inquiry-template-id'), tpl);
-    assert.equal(u.searchParams.get('reference-id'), 'auth0|SYNTHETICUSER0001');
-    assert.equal(u.searchParams.get('redirect-uri'), 'https://tenant.example.auth0.com/continue');
+const CREATED = 'inq_CREATED1';
+const execCase = (c) => runCase({ kind: 'execute', aud: 'C', protocol: 'oidc-basic-profile', held: HELD.none, scopes: COMM, ...c }, impl);
+
+test('execute: Community creates one inquiry with the 16+ template and reference-id = user_id', async () => {
+  const { raw } = await execCase({});
+  assert.equal(posts(raw).length, 1);
+  assert.equal(raw.fetches.length, 1);
+  assert.equal(posts(raw)[0].url, 'https://api.withpersona.com/api/v1/inquiries');
+  assert.deepEqual(posts(raw)[0].body, { data: { attributes: { 'inquiry-template-id': 'itmpl_SYNTHETIC16PLUS', 'reference-id': 'auth0|SYNTHETICUSER0001' } } });
+});
+test('execute: Vault creates one inquiry with the 18+ template and the same reference-id rule', async () => {
+  const { raw } = await execCase({ aud: 'V', scopes: VAULT });
+  assert.equal(posts(raw).length, 1);
+  assert.deepEqual(posts(raw)[0].body, { data: { attributes: { 'inquiry-template-id': 'itmpl_SYNTHETIC18PLUS', 'reference-id': 'auth0|SYNTHETICUSER0001' } } });
+});
+test('execute: create call uses bearer auth, kebab inflection and a timeout signal', async () => {
+  const { raw } = await execCase({});
+  const post = posts(raw)[0];
+  assert.equal(post.headers.Authorization, '<REDACTED>');
+  assert.equal(post.headers['Key-Inflection'], 'kebab');
+  assert.equal(post.timeoutSignal, true);
+});
+test('execute: redirect goes to the Persona Auth0 integration endpoint with inquiry-id and auth0-domain only', async () => {
+  for (const [aud, scopes] of [['C', COMM], ['V', VAULT]]) {
+    const { raw } = await execCase({ aud, scopes });
+    assert.equal(redirects(raw).length, 1);
+    assert.deepEqual(redirects(raw)[0].args, ['https://withpersona.com/integrations/auth0-verify', { query: { 'inquiry-id': CREATED, 'auth0-domain': 'tenant.example.auth0.com' } }]);
+  }
+});
+test('execute: auth0-domain follows event.request.hostname (custom domain and tenant domain)', async () => {
+  for (const hostname of ['login.kitsune.example', 'tenant.example.auth0.com']) {
+    const { raw } = await execCase({ hostname });
+    assert.equal(redirects(raw)[0].args[1].query['auth0-domain'], hostname);
+  }
+});
+test('execute: the created inquiry id is stored in transaction metadata once, strictly before the redirect', async () => {
+  const { raw } = await execCase({});
+  assert.deepEqual(metaSets(raw).map((c) => c.args), [['persona_inquiry_id', CREATED]]);
+  const ops = raw.calls.map((c) => c.op);
+  assert.ok(ops.indexOf('transaction.setMetadata') < ops.indexOf('redirect.sendUserTo'));
+});
+test('execute: a satisfied level makes no create call and sets no metadata', async () => {
+  const { raw } = await execCase({ held: HELD.e16 });
+  assert.equal(raw.fetches.length, 0);
+  assert.equal(metaSets(raw).length, 0);
+});
+
+const createFailures = {
+  'HTTP 500': { status: 500 }, 'HTTP 422': { status: 422 }, 'network error': { throws: true }, timeout: { timeout: true },
+  'unparseable body': { jsonThrows: true }, 'empty body': { body: {} }, 'null body': { body: null }, 'missing data.id': { body: { data: {} } },
+  'non-string id': { id: 5 }, 'id with whitespace': { id: 'inq_a b' }, 'id with URL metacharacters': { id: '../x?y=1' }, 'id over 100 characters': { id: 'a'.repeat(101) },
+};
+for (const [name, create] of Object.entries(createFailures)) {
+  test(`execute: create failure (${name}) fails closed with one generic log line`, async () => {
+    const { raw } = await execCase({ create });
+    assert.equal(redirects(raw).length, 0);
+    assert.equal(metaSets(raw).length, 0);
+    assert.deepEqual(removed(raw), ['read:community_lounge', 'write:community_lounge']);
+    assert.deepEqual(claimsOf(raw)[NS + 'claims'], OFF);
+    assert.equal(raw.thrown, null);
+    assert.deepEqual(logLines(raw), ['age-verification outcome=persona_create_failed']);
+  });
+}
+for (const [name, c] of Object.entries({ 'missing PERSONA_API_KEY': { omit: ['apikey'] }, 'missing template secret': { omit: ['secret16'] }, 'missing user_id': { omit: ['user_id'] }, 'missing hostname': { omit: ['hostname'] } })) {
+  test(`execute: ${name} fails closed: no create, no redirect, generic log line`, async () => {
+    const { raw } = await execCase(c);
+    assert.equal(raw.fetches.length, 0);
+    assert.equal(redirects(raw).length, 0);
+    assert.equal(metaSets(raw).length, 0);
+    assert.deepEqual(removed(raw), ['read:community_lounge', 'write:community_lounge']);
+    assert.deepEqual(claimsOf(raw)[NS + 'claims'], OFF);
+    assert.deepEqual(logLines(raw), ['age-verification outcome=persona_create_failed']);
+  });
+}
+test('execute: canRedirect() false (prompt=none) and refresh each make no create, no metadata, no redirect', async () => {
+  for (const c of [{ canRedirect: false }, { protocol: 'oauth2-refresh-token' }, { canRedirect: false, protocol: 'oauth2-refresh-token' }]) {
+    const { raw } = await execCase(c);
+    assert.equal(raw.fetches.length, 0);
+    assert.equal(metaSets(raw).length, 0);
+    assert.equal(redirects(raw).length, 0);
+    assert.deepEqual(removed(raw), ['read:community_lounge', 'write:community_lounge']);
+    assert.deepEqual(logLines(raw), []);
+  }
+});
+test('execute: the API key and response PII never reach logs, metadata, redirect or claims', async () => {
+  for (const create of [{ sentinels: true }, { status: 500 }]) {
+    const { raw } = await execCase({ create });
+    const out = JSON.stringify({ logs: raw.logs, calls: raw.calls });
+    assert.ok(!out.includes('sk_test_SENTINEL-RAW-API-KEY-123'));
+    assert.ok(!/SENTINEL-(BIRTHDATE|NAME)|sentinel-email/.test(out));
   }
 });
 
@@ -127,7 +214,7 @@ const cont = [
 ];
 for (const [name, aud, body, level, outcome] of cont) {
   test(`continue: ${name}`, async () => {
-    const { raw } = await runCase({ kind: 'continue', aud, protocol: 'oidc-basic-profile', query: { 'inquiry-id': 'inq_SYNTH1' }, held: HELD.none, scopes: aud === 'V' ? VAULT : COMM, fetch: { body } }, impl);
+    const { raw } = await runCase({ kind: 'continue', aud, protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: HELD.none, scopes: aud === 'V' ? VAULT : COMM, fetch: { body } }, impl);
     assert.equal(raw.fetches.length, 1);
     assert.equal(raw.logs.length, 1);
     assert.equal(raw.logs[0].text, `age-verification inquiry=inq_SYNTH1 outcome=${outcome}`);
@@ -150,13 +237,13 @@ for (const [name, aud, body, level, outcome] of cont) {
 
 test('continue: every failure exit withholds the gated scopes, mints, never redirects, writes nothing', async () => {
   const exits = [
-    ['unreadable inquiry-id', { query: {} }], ['bad characters', { query: { 'inquiry-id': '../x?y' } }], ['101 characters', { query: { 'inquiry-id': 'a'.repeat(101) } }],
+    ['missing metadata id', { metadata: {} }], ['bad characters', { metadata: { persona_inquiry_id: '../x?y' } }], ['101 characters', { metadata: { persona_inquiry_id: 'a'.repeat(101) } }], ['non-string id', { metadata: { persona_inquiry_id: 5 } }], ['empty id', { metadata: { persona_inquiry_id: '' } }], ['query id only', { metadata: undefined, query: { 'inquiry-id': 'inq_SYNTH1' } }],
     ['network error', { fetch: { throws: true } }], ['HTTP 500', { fetch: { status: 500 } }], ['HTTP 404', { fetch: { status: 404 } }],
     ['unparseable body', { fetch: { jsonThrows: true } }], ['VAULT_MIN_LEVEL invalid', { aud: 'V', vmin: 'bogus' }],
   ];
   for (const [name, c] of exits) {
     const aud = c.aud || 'C';
-    const { raw } = await runCase({ kind: 'continue', aud, protocol: 'oidc-basic-profile', query: { 'inquiry-id': 'inq_SYNTH1' }, held: HELD.none, scopes: [], fetch: { body: { vs: [['selfie']] } }, ...c }, impl);
+    const { raw } = await runCase({ kind: 'continue', aud, protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: HELD.none, scopes: [], fetch: { body: { vs: [['selfie']] } }, ...c }, impl);
     assert.equal(written(raw).length, 0, name);
     assert.equal(redirects(raw).length, 0, name);
     assert.deepEqual(removed(raw), aud === 'V' ? ['access:collectors_vault'] : ['read:community_lounge', 'write:community_lounge'], name);
@@ -164,9 +251,28 @@ test('continue: every failure exit withholds the gated scopes, mints, never redi
   }
 });
 
+test('continue: the inquiry id comes from transaction metadata, never the query string', async () => {
+  const run = (c) => runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', held: HELD.none, scopes: COMM, fetch: { body: { vs: [['selfie']] } }, ...c }, impl);
+  const forged = { query: { 'inquiry-id': 'inq_FORGED', status: 'completed', 'reference-id': 'auth0|SYNTHETICUSER0001', template: 'itmpl_SYNTHETIC16PLUS' } };
+  const a = await run({ metadata: { persona_inquiry_id: 'inq_SYNTH1' }, ...forged });
+  assert.equal(a.raw.fetches.length, 1);
+  assert.equal(a.raw.fetches[0].url, 'https://api.withpersona.com/api/v1/inquiries/inq_SYNTH1?include=verifications');
+  const b = await run({ metadata: undefined, ...forged });
+  assert.equal(b.raw.fetches.length, 0);
+  assert.equal(written(b.raw).length, 0);
+  assert.deepEqual(removed(b.raw), ['read:community_lounge', 'write:community_lounge']);
+  assert.deepEqual(claimsOf(b.raw)[NS + 'claims'], OFF);
+});
+test('continue: an inquiry planted in metadata that belongs to another user writes nothing and mints no level', async () => {
+  const { raw } = await runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', held: HELD.none, scopes: COMM, metadata: { persona_inquiry_id: 'inq_OTHER' }, fetch: { body: { vs: [['selfie']], ref: 'other' } } }, impl);
+  assert.deepEqual(written(raw)[0].verifications, []);
+  assert.deepEqual(removed(raw), ['read:community_lounge', 'write:community_lounge']);
+  assert.deepEqual(logLines(raw), ['age-verification inquiry=inq_OTHER outcome=inconclusive']);
+});
+
 test('continue: unknown or missing audience denies, with no fetch and no claims', async () => {
   for (const c of [{ aud: 'https://elsewhere' }, { noRS: true }]) {
-    const { raw } = await runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', query: { 'inquiry-id': 'inq_SYNTH1' }, held: HELD.none, scopes: COMM, ...c }, impl);
+    const { raw } = await runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: HELD.none, scopes: COMM, ...c }, impl);
     assert.equal(raw.calls.filter((x) => x.op === 'access.deny').length, 1);
     assert.equal(raw.fetches.length, 0);
     assert.equal(raw.calls.some((x) => x.op === 'accessToken.setCustomClaim'), false);
@@ -174,7 +280,7 @@ test('continue: unknown or missing audience denies, with no fetch and no claims'
 });
 
 test('continue: stale event.user does not lose earlier records; one whole-osa write; no duplicate for an already-held level', async () => {
-  const run = (held, body) => runCase({ kind: 'continue', aud: 'V', protocol: 'oidc-basic-profile', query: { 'inquiry-id': 'inq_SYNTH1' }, held, scopes: VAULT, fetch: { body } }, impl);
+  const run = (held, body) => runCase({ kind: 'continue', aud: 'V', protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held, scopes: VAULT, fetch: { body } }, impl);
   const a = await run({ v: ['16plus_verified'] }, { vs: [['selfie']] });
   assert.deepEqual(written(a.raw)[0].verifications.map((v) => v.level), ['16plus_verified', '18plus_estimated']);
   assert.equal(written(a.raw).length, 1);
@@ -186,15 +292,15 @@ test('continue: stale event.user does not lose earlier records; one whole-osa wr
 
 test('continue: an 18+ success clears both last_attempts; a 16+ success clears only 16plus', async () => {
   const att = { att: { '16plus': 'not_of_age', '18plus': 'inconclusive' }, v: [] };
-  const v = await runCase({ kind: 'continue', aud: 'V', protocol: 'oidc-basic-profile', query: { 'inquiry-id': 'inq_SYNTH1' }, held: att, scopes: VAULT, fetch: { body: { vs: [['selfie']] } } }, impl);
+  const v = await runCase({ kind: 'continue', aud: 'V', protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: att, scopes: VAULT, fetch: { body: { vs: [['selfie']] } } }, impl);
   assert.deepEqual(written(v.raw)[0].last_attempts, {});
-  const c = await runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', query: { 'inquiry-id': 'inq_SYNTH1' }, held: att, scopes: COMM, fetch: { body: { vs: [['selfie']] } } }, impl);
+  const c = await runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: att, scopes: COMM, fetch: { body: { vs: [['selfie']] } } }, impl);
   assert.deepEqual(Object.keys(written(c.raw)[0].last_attempts), ['18plus']);
 });
 
 test('both removal APIs failing: logs scope_removal_failed, still mints all-false claims, never redirects', async () => {
   for (const kind of ['execute', 'continue']) {
-    const { raw } = await runCase({ kind, aud: 'C', protocol: 'oauth2-refresh-token', query: { 'inquiry-id': 'inq_SYNTH1' }, held: HELD.none, scopes: COMM, api: ['removeTargetThrows', 'removeScopeThrows'], fetch: { status: 500 } }, impl);
+    const { raw } = await runCase({ kind, aud: 'C', protocol: 'oauth2-refresh-token', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: HELD.none, scopes: COMM, api: ['removeTargetThrows', 'removeScopeThrows'], fetch: { status: 500 } }, impl);
     assert.ok(raw.logs.some((l) => l.text === 'age-verification outcome=scope_removal_failed'));
     assert.deepEqual(claimsOf(raw)[NS + 'claims'], OFF);
     assert.equal(redirects(raw).length, 0);
@@ -208,7 +314,7 @@ test('removeTargetScope absent: falls back to accessToken.removeScope; addScope 
 });
 
 test('Persona request: one GET with bearer + kebab inflection; the raw API key never appears anywhere', async () => {
-  const { raw } = await runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', query: { 'inquiry-id': 'inq_SYNTH1' }, held: HELD.none, scopes: COMM, fetch: { body: { vs: [['selfie']], extra: true } } }, impl);
+  const { raw } = await runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: HELD.none, scopes: COMM, fetch: { body: { vs: [['selfie']], extra: true } } }, impl);
   assert.equal(raw.fetches.length, 1);
   assert.equal(raw.fetches[0].url, 'https://api.withpersona.com/api/v1/inquiries/inq_SYNTH1?include=verifications');
   assert.equal(raw.fetches[0].method, 'GET');

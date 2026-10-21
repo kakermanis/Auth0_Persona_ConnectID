@@ -1,12 +1,13 @@
 'use strict';
 // Auth0 Post-Login Action: age-verification step-up (Slice 2a). ONE file: this is the file that is deployed.
-// Owns: the Persona redirect, the app_metadata.osa write, the osa/* access-token claims, gated-scope withholding.
+// Owns: the Persona inquiry creation and redirect, the app_metadata.osa write, the osa/* access-token claims, gated-scope withholding.
 // PRIVACY (Principle 10): never reads/computes/stores/logs an age, DOB or band, and never persists or logs the
-// raw Persona response. Logs only "inquiry id + outcome". Every error path fails closed (2026-10-15).
+// raw Persona response. Logs only "inquiry id + outcome" (or a bare outcome). Every error path fails closed (2026-10-15).
 
 const NS = 'https://claims.kitsunekollective.demo/osa/';
 const REFRESH = 'oauth2-refresh-token';
-const PERSONA_VERIFY_URL = 'https://inquiry.withpersona.com/verify';
+const PERSONA_AUTH0_VERIFY_URL = 'https://withpersona.com/integrations/auth0-verify';
+const PERSONA_TIMEOUT_MS = 8000;
 const PERSONA_API = 'https://api.withpersona.com/api/v1';
 const INQUIRY_ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 
@@ -84,7 +85,6 @@ function mintClaims(osa, ctx) {
     const att = asObject(stored.last_attempts)[ctx.thresholdKey];
     if (att && OUTCOMES.includes(att.outcome)) out[NS + 'last_attempt'] = { threshold: ctx.thresholdKey, outcome: att.outcome };
   }
-  console.log(`age-verification mint_claims threshold=${ctx.thresholdKey} required_level=${ctx.requiredLevel} held_level=${records[0]?.level || 'none'}`);
   return out;
 }
 
@@ -227,17 +227,44 @@ function setClaims(api, osa, ctx) {
   for (const k of Object.keys(claims)) api.accessToken.setCustomClaim(k, claims[k]);
 }
 
-function personaUrl(event, threshold) {
-  const parts = {
-    'inquiry-template-id': event.secrets?.[threshold.templateSecret],
-    'reference-id': event.user?.user_id, // mandatory: Persona only stamps it if supplied at creation (design note Decision 2)
-    hostname: event.request?.hostname,
-  };
-  for (const [k, v] of Object.entries(parts)) if (typeof v !== 'string' || v === '') throw new Error('persona_url_missing_' + k);
-  const q = new URLSearchParams({ 'inquiry-template-id': parts['inquiry-template-id'], 'reference-id': parts['reference-id'] });
-  q.set('redirect-uri', `https://${parts.hostname}/continue`); // no state: Auth0 appends its own resume state itself (2026-10-15)
-  console.log(`Assembled redirect URL for Persona: ${PERSONA_VERIFY_URL}?${q}`);
-  return `${PERSONA_VERIFY_URL}?${q}`;
+const isFilled = (v) => typeof v === 'string' && v !== '';
+
+// Creates the Persona inquiry (back-channel) and returns its id, or null. Every failure is one generic log line:
+// no response body, status text or key is logged (fail closed, 2026-10-21). The persona_create_start / _success /
+// persona_redirecting lines are TEMPORARY live-test debug output (they print the template id, inquiry id and redirect
+// URL): remove them before production.
+async function createInquiry(event, threshold) {
+  console.log('age-verification outcome=persona_create_start');
+  try {
+    const templateId = event.secrets?.[threshold.templateSecret];
+    const apiKey = event.secrets?.PERSONA_API_KEY;
+    const userId = event.user?.user_id;
+    const hostname = event.request?.hostname;
+    if (![templateId, apiKey, userId, hostname].every(isFilled)) {
+      throw new Error('persona_create_input_missing');
+    }
+    console.log('age-verification outcome=persona_create_start using template: ' + templateId);
+    const res = await fetch(`${PERSONA_API}/inquiries`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Key-Inflection': 'kebab', 'Content-Type': 'application/json', Accept: 'application/json' },
+      // reference-id: the top-level (deprecated) field with the Auth0 user_id, on purpose (design note Decision 2)
+      body: JSON.stringify({ data: { attributes: { 'inquiry-template-id': templateId, 'reference-id': userId } } }),
+      signal: AbortSignal.timeout(PERSONA_TIMEOUT_MS),
+    });
+    if (!res || !res.ok) {
+      throw new Error('persona_create_http');
+    }
+    const body = await res.json();
+    const id = body?.data?.id;
+    if (typeof id !== 'string' || !INQUIRY_ID_RE.test(id)) {
+      throw new Error('persona_create_bad_id');
+    }
+    console.log('age-verification outcome=persona_create_inquiry_success: ' + id);
+    return id;
+  } catch (_e) {
+    console.log('age-verification outcome=persona_create_failed');
+    return null;
+  }
 }
 
 async function onExecutePostLogin(event, api) {
@@ -251,21 +278,32 @@ async function onExecutePostLogin(event, api) {
     const osa = asObject(event.user?.app_metadata?.osa);
     const held = satisfies(computeClaims(osa.verifications), requiredLevel);
     const wantsGated = threshold.gatedScopes.some((s) => requested.includes(s));
-    // A redirect needs a gated scope in the request, an unmet level, and an interactive login (never on a refresh).
-    if (held || !requiredLevel || !wantsGated || event.transaction.protocol === REFRESH) {
+    const ctx = { thresholdKey: thresholdKeyOf(threshold), requiredLevel };
+    // A redirect needs a gated scope in the request, an unmet level, and a login that can redirect (never a refresh).
+    if (held || !requiredLevel || !wantsGated || event.transaction.protocol === REFRESH || !api.redirect.canRedirect()) {
       removeScopes(api, gatedToRemove(threshold, requested, !held));
-      setClaims(api, osa, { thresholdKey: thresholdKeyOf(threshold), requiredLevel });
+      setClaims(api, osa, ctx);
       return;
     }
-    api.redirect.sendUserTo(personaUrl(event, threshold));
+    const inquiryId = await createInquiry(event, threshold);
+    if (!inquiryId) {
+      removeScopes(api, gatedToRemove(threshold, requested, true));
+      setClaims(api, osa, ctx);
+      return;
+    }
+    console.log('age-verification outcome=persona_redirecting: ' + inquiryId);
+    api.transaction.setMetadata('persona_inquiry_id', inquiryId);
+    console.log('age-verification outcome=persona_redirecting to: ' + PERSONA_AUTH0_VERIFY_URL + '?inquiry-id=' + inquiryId + '&auth0-domain=' + event.request.hostname);
+    api.redirect.sendUserTo(PERSONA_AUTH0_VERIFY_URL, { query: { 'inquiry-id': inquiryId, 'auth0-domain': event.request.hostname } });
   } catch (_e) {
     removeScopes(api, gatedToRemove(threshold, requested, true));
   }
 }
 
 // ---- /continue, in small steps. A step that cannot proceed returns null and the caller refuses once.
+// The id is the one Action stored before the redirect. The returning query string is browser-controlled: never read.
 const readInquiryId = (event) => {
-  const id = event.request?.query?.['inquiry-id'];
+  const id = event.transaction?.metadata?.persona_inquiry_id;
   return typeof id === 'string' && INQUIRY_ID_RE.test(id) ? id : null;
 };
 

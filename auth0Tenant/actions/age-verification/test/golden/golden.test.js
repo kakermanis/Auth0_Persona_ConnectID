@@ -1,6 +1,6 @@
 'use strict';
 // Golden characterisation suite: the current Action must reproduce the baseline transcripts exactly,
-// and every case must satisfy invariants I1-I15. GOLDEN_IMPL overrides the implementation under test.
+// and every case must satisfy invariants I1-I16. GOLDEN_IMPL overrides the implementation under test.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { runCase } = require('./harness.js');

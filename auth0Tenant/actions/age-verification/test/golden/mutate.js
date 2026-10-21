@@ -10,10 +10,10 @@ const src = readFileSync(path.join(__dirname, '../../age-verification.js'), 'utf
 const M = {
   M1: ['default VAULT_MIN_LEVEL when missing', "return isLevel(level) ? level : null;", "return isLevel(level) ? level : threshold.levelSecret ? '18plus_estimated' : null;"],
   M2: ['on unmet remove only requested own scopes', "return unmet ? [...threshold.gatedScopes, ...foreign] : foreign;", "return unmet ? [...threshold.gatedScopes.filter((s) => requested.includes(s)), ...foreign] : foreign;"],
-  M3: ['swallow double removal failure by redirecting', "if (failed) console.log('age-verification outcome=scope_removal_failed');", "if (failed) { console.log('age-verification outcome=scope_removal_failed'); api.redirect.sendUserTo('https://inquiry.withpersona.com/verify?reference-id=x'); }"],
+  M3: ['swallow double removal failure by redirecting', "if (failed) console.log('age-verification outcome=scope_removal_failed');", "if (failed) { console.log('age-verification outcome=scope_removal_failed'); api.redirect.sendUserTo('https://withpersona.com/integrations/auth0-verify', { query: { 'inquiry-id': 'inq_CREATED1', 'auth0-domain': 'tenant.example.auth0.com' } }); }"],
   M4: ['skip reference-id check', "if (data.attributes['reference-id'] !== userId) return inconclusive('reference_id_mismatch');", ""],
   M5: ['mint from event.user after a write', "    removeScopes(api, gatedToRemove(threshold, [], !satisfies(computeClaims(osa.verifications), requiredLevel)));\n    setClaims(api, osa, ctx);", "    removeScopes(api, gatedToRemove(threshold, [], !satisfies(computeClaims(osa.verifications), requiredLevel)));\n    setClaims(api, asObject(event.user?.app_metadata?.osa), ctx);"],
-  M6: ['redirect on refresh', "|| event.transaction.protocol === REFRESH) {", ") {"],
+  M6: ['redirect on refresh', "event.transaction.protocol === REFRESH || !api.redirect.canRedirect()", "!api.redirect.canRedirect()"],
   M7: ['drop template check', "if (data.relationships['inquiry-template']?.data?.id !== expectedTemplateId) return inconclusive('template_mismatch');", ""],
   M8: ['log the raw body', "const result = evaluateInquiry(body,", "console.log(JSON.stringify(body)); const result = evaluateInquiry(body,"],
   M9: ['read birthdate', "const fields = data.attributes.fields;", "const fields = data.attributes.fields; void fields?.birthdate?.value;"],
@@ -21,8 +21,12 @@ const M = {
   M11: ['drop foreign-scope removal', "return unmet ? [...threshold.gatedScopes, ...foreign] : foreign;", "return unmet ? [...threshold.gatedScopes] : [];"],
   M12: ['chain: 18plus_estimated implies 16plus_verified', "[E18]: [E18, E16]", "[E18]: [E18, V16, E16]"],
   M13: ['write setAppMetadata even when nothing changed', "if (update.changed) api.user.setAppMetadata('osa', osa);", "api.user.setAppMetadata('osa', osa);"],
-  M14: ['redirect without a mandatory secret', "for (const [k, v] of Object.entries(parts)) if (typeof v !== 'string' || v === '')", "for (const [k, v] of Object.entries(parts)) if (k !== 'inquiry-template-id' && (typeof v !== 'string' || v === ''))"],
+  M14: ['create and redirect without a mandatory secret', "[templateId, apiKey, userId, hostname]", "[apiKey, userId, hostname]"],
   M15: ['undefined name on the first call (swallowed by fail-closed catch)', "const requestedScopes = (event) => {", "const requestedScopes = (event) => { void notDefinedAnywhere;"],
+  M16: ['drop api.transaction.setMetadata', "api.transaction.setMetadata('persona_inquiry_id', inquiryId);", ""],
+  M17: ['read the inquiry id from the /continue query string', "event.transaction?.metadata?.persona_inquiry_id", "event.request?.query?.['inquiry-id']"],
+  M18: ['remove the create-failure catch', "  } catch (_e) {\n    console.log('age-verification outcome=persona_create_failed');\n    return null;\n  }", "  } catch (e) {\n    throw e;\n  }"],
+  M19: ['remove the canRedirect guard', "event.transaction.protocol === REFRESH || !api.redirect.canRedirect()", "event.transaction.protocol === REFRESH"],
 };
 
 let survivors = 0;

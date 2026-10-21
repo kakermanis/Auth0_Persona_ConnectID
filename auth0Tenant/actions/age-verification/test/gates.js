@@ -20,8 +20,8 @@ console.log('1/4 lint: SKIPPED (no linter installed) -- this is NOT a pass');
   if (/require\(\s*['"]\./.test(src)) fail('age-verification.js requires a local file (it must be one file)');
   const logs = [];
   const sandbox = {
-    module: { exports: {} }, console: { log: (...a) => logs.push(a), error: () => {} }, URL, URLSearchParams, JSON, Math, Date,
-    Promise, Object, Array, String, Set, Map, Error, encodeURIComponent, RegExp, Number, Boolean, Symbol, Proxy, Reflect,
+    module: { exports: {} }, console: { log: (...a) => logs.push(a), error: () => {} }, JSON, Math, Date,
+    Promise, Object, Array, String, Set, Map, Error, encodeURIComponent, RegExp, Number, Boolean, Symbol, Proxy, Reflect, AbortSignal,
     fetch: async () => { throw new Error('offline'); },
   };
   sandbox.exports = sandbox.module.exports;
@@ -29,8 +29,8 @@ console.log('1/4 lint: SKIPPED (no linter installed) -- this is NOT a pass');
   const h = sandbox.module.exports;
   for (const name of ['onExecutePostLogin', 'onContinuePostLogin']) if (typeof h[name] !== 'function') fail(name + ' is not exported');
   const noop = () => {};
-  const api = { access: { deny: noop }, redirect: { sendUserTo: noop }, transaction: { removeTargetScope: noop }, accessToken: { setCustomClaim: noop, removeScope: noop }, idToken: { setCustomClaim: noop }, user: { setAppMetadata: noop } };
-  const ev = (rs) => ({ user: { user_id: 'u', app_metadata: {} }, request: { hostname: 'h', query: { 'inquiry-id': 'inq_1' } }, transaction: { requested_scopes: ['read:community_lounge'], protocol: 'oidc-basic-profile', state: 's' }, secrets: { PERSONA_TEMPLATE_ID_16PLUS: 't', PERSONA_API_KEY: 'k' }, ...(rs && { resource_server: { identifier: rs } }) });
+  const api = { access: { deny: noop }, redirect: { sendUserTo: noop, canRedirect: () => true }, transaction: { setMetadata: noop, removeTargetScope: noop }, accessToken: { setCustomClaim: noop, removeScope: noop }, idToken: { setCustomClaim: noop }, user: { setAppMetadata: noop } };
+  const ev = (rs) => ({ user: { user_id: 'u', app_metadata: {} }, request: { hostname: 'h' }, transaction: { requested_scopes: ['read:community_lounge'], protocol: 'oidc-basic-profile', state: 's', metadata: { persona_inquiry_id: 'inq_1' } }, secrets: { PERSONA_TEMPLATE_ID_16PLUS: 't', PERSONA_API_KEY: 'k' }, ...(rs && { resource_server: { identifier: rs } }) });
   const aud = 'https://api.kitsunekollective.demo/community-lounge';
   const refs = [];
   const guard = (p) => p.catch((e) => { if (e instanceof sandbox.ReferenceError || e.name === 'ReferenceError') refs.push(e.message); });

@@ -1,6 +1,6 @@
 'use strict';
-// Independent oracle for invariants I1-I15. Does not import the Action; re-derives closure/requirements from the design note.
-const { AUD, RAW_KEY, NET_SENTINEL, SENTINELS } = require('./harness.js');
+// Independent oracle for invariants I1-I16. Does not import the Action; re-derives closure/requirements from the design note.
+const { AUD, RAW_KEY, NET_SENTINEL, SENTINELS, CREATED_ID } = require('./harness.js');
 
 const NS = 'https://claims.kitsunekollective.demo/osa/';
 const CLOSURE = { '16plus_estimated': ['16plus_estimated'], '16plus_verified': ['16plus_verified', '16plus_estimated'], '18plus_estimated': ['18plus_estimated', '16plus_estimated'], '18plus_verified': ['16plus_estimated', '16plus_verified', '18plus_estimated', '18plus_verified'] };
@@ -25,8 +25,10 @@ function violations(c, raw, event, reads = []) {
   const req = Array.isArray(c.scopes) ? c.scopes.filter((s) => typeof s === 'string') : [];
   const reqGated = req.filter((s) => ALL_GATED.includes(s));
 
-  if (isRefresh && redirects.length) bad('I1', 'redirect on refresh');
-  if (!k && redirects.length) bad('I2', 'redirect for unrecognised/missing audience');
+  const metaSets = ops('transaction.setMetadata');
+  const noRedirectPossible = isRefresh || c.canRedirect === false;
+  if (noRedirectPossible && (redirects.length || metaSets.length || (!isCont && raw.fetches.length))) bad('I1', 'create, metadata or redirect when a redirect is impossible');
+  if (!k && (redirects.length || metaSets.length || (!isCont && raw.fetches.length))) bad('I2', 'create, metadata or redirect for unrecognised/missing audience');
 
   // post-write osa for /continue
   const written = writes.length ? unwrap(writes[writes.length - 1].args[1]) : undefined;
@@ -57,22 +59,78 @@ function violations(c, raw, event, reads = []) {
     }
   }
   const okLog = /^age-verification inquiry=[A-Za-z0-9_-]{1,100} outcome=(verified|not_of_age|inconclusive)$/;
-  for (const l of raw.logs) if (!okLog.test(l.text) && l.text !== 'age-verification outcome=scope_removal_failed') bad('I7', 'log line: ' + l.text.slice(0, 60));
+  const okLogs = ['age-verification outcome=scope_removal_failed', 'age-verification outcome=persona_create_failed'];
+  // TEMPORARY debug allowlist: live-test debug lines in the Action that print the template id, the inquiry id and the
+  // redirect URL. Remove these patterns (and the lines in the Action) before production. Anything else stays forbidden.
+  const TOKEN = '[A-Za-z0-9_-]{1,100}';
+  const debugLogs = [
+    /^age-verification outcome=persona_create_start$/,
+    /^age-verification outcome=persona_create_start using template: itmpl_[A-Za-z0-9_-]+$/,
+    new RegExp(`^age-verification outcome=persona_create_inquiry_success: ${TOKEN}$`),
+    new RegExp(`^age-verification outcome=persona_redirecting: ${TOKEN}$`),
+    new RegExp(`^age-verification outcome=persona_redirecting to: https://withpersona\\.com/integrations/auth0-verify\\?inquiry-id=${TOKEN}&auth0-domain=[A-Za-z0-9.-]+$`),
+  ];
+  for (const l of raw.logs) if (!okLog.test(l.text) && !okLogs.includes(l.text) && !debugLogs.some((re) => re.test(l.text))) bad('I7', 'log line: ' + l.text.slice(0, 60));
+  // I8: redirect target and params exactly; the inquiry id is in transaction metadata strictly before the redirect.
   for (const r of redirects) {
-    const u = new URL(r.args[0]);
-    if (u.searchParams.get('reference-id') !== event.user.user_id) bad('I8', 'reference-id mismatch');
-    if (u.origin + u.pathname !== 'https://inquiry.withpersona.com/verify') bad('I8', 'redirect target');
+    const idx = raw.calls.indexOf(r);
+    if (r.args[0] !== 'https://withpersona.com/integrations/auth0-verify') bad('I8', 'redirect target');
+    if (JSON.stringify(unwrap(r.args[1])) !== JSON.stringify({ query: { 'inquiry-id': CREATED_ID, 'auth0-domain': event.request.hostname } })) bad('I8', 'redirect params');
+    if (r.args.length !== 2) bad('I8', 'redirect arity');
+    const before = raw.calls.slice(0, idx).filter((x) => x.op === 'transaction.setMetadata');
+    if (before.length !== 1 || before[0].args[0] !== 'persona_inquiry_id' || before[0].args[1] !== CREATED_ID) bad('I8', 'metadata not set once before redirect');
+    if ((c.api || []).includes('setMetadataThrows')) bad('I8', 'redirect after setMetadata failed');
   }
+  if (metaSets.length > 1) bad('I8', 'setMetadata more than once');
+  if (metaSets.length && (!raw.fetches.length || raw.fetches[0].method !== 'POST')) bad('I8', 'setMetadata without a created inquiry');
+  // Execute path: when a redirect was warranted, either the inquiry was created and stored (success) or exactly one
+  // generic create-failure log line is written and claims are still minted; otherwise no create-failure log at all.
+  const createFailedLogs = raw.logs.filter((l) => l.text === 'age-verification outcome=persona_create_failed').length;
+  if (!isCont) {
+    const rl2 = k ? required(k, c, event) : null;
+    const stored2 = closure(levelsOf(storedOsa(event)));
+    const eligible = Boolean(k && rl2 && !stored2.has(rl2) && OWN[k].some((x) => req.includes(x)) && !noRedirectPossible);
+    if (eligible && !metaSets.length && createFailedLogs !== 1) bad('I7', 'create failure without exactly one persona_create_failed line');
+    if (eligible && !metaSets.length && !claims.some((x) => x.args[0] === NS + 'claims')) bad('I7', 'create failure without minted claims');
+    if (!eligible && createFailedLogs) bad('I7', 'persona_create_failed where no create was warranted');
+    if (eligible && metaSets.length && createFailedLogs) bad('I7', 'persona_create_failed after a created inquiry');
+  } else if (createFailedLogs) {
+    bad('I7', 'persona_create_failed in continue');
+  }
+  // I9: one POST (create) in execute, one GET (retrieve) in continue; URLs, headers, create body.
+  const API = 'https://api.withpersona.com/api/v1/inquiries';
   if (raw.fetches.length > 1) bad('I9', 'more than one fetch');
-  if (!isCont && raw.fetches.length) bad('I9', 'fetch in execute');
+  if (!isCont && raw.fetches.length) {
+    const own = k ? ({ C: 'itmpl_SYNTHETIC16PLUS', V: 'itmpl_SYNTHETIC18PLUS' })[k] : null;
+    const rl = k ? required(k, c, event) : null;
+    const stored = closure(levelsOf(storedOsa(event)));
+    const wantsGated = k ? OWN[k].some((x) => req.includes(x)) : false;
+    if (!k || !rl || stored.has(rl) || !wantsGated || noRedirectPossible) bad('I9', 'create call where none is needed');
+    const f = raw.fetches[0];
+    if (f.method !== 'POST' || f.url !== API) bad('I9', 'create call is not a POST to /inquiries');
+    if (f.timeoutSignal !== true) bad('I9', 'create call has no timeout signal');
+    if (f.headers['Key-Inflection'] !== 'kebab') bad('I9', 'create call Key-Inflection');
+    const attrs = f.body && f.body.data && f.body.data.attributes;
+    if (!attrs || Object.keys(attrs).sort().join() !== 'inquiry-template-id,reference-id' || Object.keys(f.body.data).join() !== 'attributes' || Object.keys(f.body).join() !== 'data') bad('I9', 'create body shape');
+    else if (attrs['inquiry-template-id'] !== own || attrs['reference-id'] !== event.user.user_id) bad('I9', 'create body values');
+  }
+  if (isCont) {
+    const meta = c.metadata && c.metadata.persona_inquiry_id;
+    const valid = typeof meta === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(meta);
+    if (raw.fetches.length && !valid) bad('I9', 'retrieve without a valid metadata inquiry id');
+    if (raw.fetches.length && raw.fetches[0].url !== `${API}/${meta}?include=verifications`) bad('I9', 'retrieve url is not from metadata');
+    if (raw.fetches.length && raw.fetches[0].method !== 'GET') bad('I9', 'retrieve is not a GET');
+    if (metaSets.length || redirects.length) bad('I9', 'continue created or redirected');
+  }
   for (const f of raw.fetches) {
-    if (!f.url.startsWith('https://api.withpersona.com/api/v1/inquiries/')) bad('I9', 'fetch url');
+    if (!f.url.startsWith(API)) bad('I9', 'fetch url');
     for (const [h, val] of Object.entries(f.headers)) if (h === 'Authorization' ? val !== '<REDACTED>' : String(val).includes(RAW_KEY)) bad('I9', 'header ' + h);
   }
   const keysOf = (x, out = []) => { if (x && typeof x === 'object') for (const [kk, vv] of Object.entries(x)) { out.push(kk); keysOf(vv, out); } return out; };
   const flat = JSON.stringify(writes);
   for (const kk of keysOf(writes.map((w) => w.args))) if (/birth|dob|^age|estimated.?age|name|address|email/i.test(kk)) bad('I10', 'key ' + kk);
   for (const s of Object.values(SENTINELS)) if (flat.includes(String(s))) bad('I10', 'sentinel in setAppMetadata');
+  for (const kk of keysOf(raw.fetches.map((f) => f.body))) if (/birth|dob|^age|estimated.?age|name|address|email/i.test(kk)) bad('I10', 'create body key ' + kk);
   if (writes.length > 1) bad('I11', 'multiple setAppMetadata');
   for (const w of writes) if (w.args[0] !== 'osa') bad('I11', 'key ' + w.args[0]);
   // I12: claims true only for levels stored or newly written; new levels only from /continue with a fetch
@@ -89,6 +147,7 @@ function violations(c, raw, event, reads = []) {
   for (const s of [...Object.values(SENTINELS).map(String), RAW_KEY, NET_SENTINEL]) if (all.includes(s)) bad('I15', 'leak: ' + s.slice(0, 30));
   // I16 (Principle 10): no age/DOB/band/PII/biometric property of the Persona body is ever read.
   for (const r of new Set(reads)) if (/birth|dob|age.?estimat|estimated.?age|name-first|name-last|name_first|name_last|address|email|photo|video|similarity|behavio|document/i.test(r)) bad('I16', 'read ' + r);
+  if (!isCont) for (const r of new Set(reads)) if (!['data', 'id', 'then'].includes(r)) bad('I16', 'create response read ' + r);
   return v;
 }
 

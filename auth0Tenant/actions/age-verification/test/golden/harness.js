@@ -7,6 +7,7 @@ const RAW_KEY = 'sk_test_SENTINEL-RAW-API-KEY-123';
 const NET_SENTINEL = 'SENTINEL-NET-ERROR-TEXT';
 const AUD = { C: 'https://api.kitsunekollective.demo/community-lounge', V: 'https://api.kitsunekollective.demo/vault' };
 const REMOVALS = new Set(['transaction.removeTargetScope', 'accessToken.removeScope']);
+const CREATED_ID = 'inq_CREATED1';
 
 const rec = (level, at = '2026-10-14T00:00:00.000Z') => ({
   level, provider: 'persona', method: level.endsWith('estimated') ? 'selfie' : 'connectid',
@@ -49,6 +50,9 @@ function buildEvent(c) {
   const user = { user_id: 'userId' in c ? c.userId : I.USER, app_metadata: 'meta' in c ? c.meta : { osa: c.osaRaw !== undefined ? c.osaRaw : buildOsa(c.held) } };
   const request = { hostname: 'hostname' in c ? c.hostname : 'tenant.example.auth0.com', query: c.query || {} };
   const transaction = { requested_scopes: c.scopes, protocol: c.protocol, state: 'state' in c ? c.state : 'st4te' };
+  if (c.metadata !== undefined) {
+    transaction.metadata = c.metadata;
+  }
   for (const [o, obj, k] of [['user_id', user, 'user_id'], ['hostname', request, 'hostname'], ['state', transaction, 'state']]) if ((c.omit || []).includes(o)) delete obj[k];
   const event = { user, request, transaction, secrets };
   if (!c.noRS) event.resource_server = { identifier: AUD[c.aud] || c.aud };
@@ -62,8 +66,8 @@ function buildApi(c, calls) {
   const thr = (name) => () => { if (m.has(name)) throw new Error('injected ' + name); };
   const api = {
     access: { deny: rec1('access.deny') },
-    redirect: { sendUserTo: rec1('redirect.sendUserTo', thr('redirectThrows')) },
-    transaction: { removeTargetScope: rec1('transaction.removeTargetScope', thr('removeTargetThrows')), addScope: rec1('transaction.addScope'), addTargetScope: rec1('transaction.addTargetScope') },
+    redirect: { sendUserTo: rec1('redirect.sendUserTo', thr('redirectThrows')), canRedirect: () => c.canRedirect !== false },
+    transaction: { setMetadata: rec1('transaction.setMetadata', thr('setMetadataThrows')), removeTargetScope: rec1('transaction.removeTargetScope', thr('removeTargetThrows')), addScope: rec1('transaction.addScope'), addTargetScope: rec1('transaction.addTargetScope') },
     accessToken: { setCustomClaim: rec1('accessToken.setCustomClaim', thr('setClaimThrows')), removeScope: rec1('accessToken.removeScope', thr('removeScopeThrows')), addScope: rec1('accessToken.addScope') },
     idToken: { setCustomClaim: rec1('idToken.setCustomClaim') },
     user: { setAppMetadata: rec1('user.setAppMetadata', thr('setMetaThrows')) },
@@ -76,16 +80,40 @@ function buildApi(c, calls) {
 // Read-trap: records every property name the Action reads from the Persona body (privacy invariant I16).
 const trap = (o, reads) => (o !== null && typeof o === 'object' ? new Proxy(o, { get(t, k, r) { if (typeof k === 'string') reads.push(k); return trap(Reflect.get(t, k, r), reads); } }) : o);
 
+// Persona create-inquiry response: the happy body carries only an id; `sentinels` adds PII-looking attributes
+// that the Action must never read (the read-trap records every property access).
+function createBody(f) {
+  if (f.sentinels) {
+    return { data: { id: CREATED_ID, type: 'inquiry', attributes: { status: 'created', birthdate: I.SENTINELS.birthdate, 'name-first': I.SENTINELS.name, 'email-address': I.SENTINELS.email } } };
+  }
+  if ('body' in f) {
+    return f.body;
+  }
+  return { data: { id: 'id' in f ? f.id : CREATED_ID, type: 'inquiry' } };
+}
+
 function fakeFetch(c, fetches, reads) {
-  const f = c.fetch || {};
   return async (url, init = {}) => {
+    const isCreate = init.method === 'POST';
+    const f = (isCreate ? c.create : c.fetch) || {};
     const headers = { ...(init.headers || {}) };
     if ('Authorization' in headers) headers.Authorization = headers.Authorization === 'Bearer ' + RAW_KEY ? '<REDACTED>' : '<REDACTED:unexpected>';
-    fetches.push({ url, method: init.method, headers });
-    if (f.throws) throw new Error(NET_SENTINEL);
+    const entry = { url, method: init.method, headers };
+    if (init.body !== undefined) {
+      entry.body = JSON.parse(init.body);
+    }
+    if (init.signal !== undefined) {
+      entry.timeoutSignal = init.signal instanceof AbortSignal;
+    }
+    fetches.push(entry);
+    if (f.throws || f.timeout) throw new Error(NET_SENTINEL);
     if ('ret' in f) return f.ret;
     const status = f.status === undefined ? 200 : f.status;
-    return { ok: f.ok === undefined ? status >= 200 && status < 300 : f.ok, status, json: async () => { if (f.jsonThrows) throw new Error(NET_SENTINEL); return trap(f.body ? buildBody(f.body, c.aud) : {}, reads); } };
+    const body = () => {
+      if (isCreate) return createBody(f);
+      return f.body ? buildBody(f.body, c.aud) : {};
+    };
+    return { ok: f.ok === undefined ? status >= 200 && status < 300 : f.ok, status, json: async () => { if (f.jsonThrows) throw new Error(NET_SENTINEL); return trap(body(), reads); } };
   };
 }
 
@@ -130,4 +158,4 @@ async function runCase(c, impl) {
   return { raw, transcript: normalise(raw), event, reads };
 }
 
-module.exports = { runCase, normalise, canon, AUD, RAW_KEY, NET_SENTINEL, FROZEN, SENTINELS: I.SENTINELS };
+module.exports = { runCase, normalise, canon, AUD, RAW_KEY, NET_SENTINEL, FROZEN, CREATED_ID, SENTINELS: I.SENTINELS };

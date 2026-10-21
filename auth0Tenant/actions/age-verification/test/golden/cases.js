@@ -3,7 +3,8 @@
 const SC = { C: { st: 'status:community_lounge', g: ['read:community_lounge', 'write:community_lounge'] }, V: { st: 'status:collectors_vault', g: ['access:collectors_vault'] } };
 const HELD = { none: { v: [] }, e16: { v: ['16plus_estimated'] }, v16: { v: ['16plus_verified'] }, e18: { v: ['18plus_estimated'] }, v18: { v: ['18plus_verified'] }, v16e18: { v: ['16plus_verified', '18plus_estimated'] } };
 const PROTO = { int: 'oidc-basic-profile', ref: 'oauth2-refresh-token', und: undefined };
-const Q = { 'inquiry-id': 'inq_SYNTH1' };
+const att = (o, t = '16plus') => ({ ...HELD.none, att: { [t]: o } });
+const META = { persona_inquiry_id: 'inq_SYNTH1' };
 const cases = [];
 const add = (id, c) => cases.push({ id, kind: 'execute', aud: 'C', protocol: PROTO.int, ...c });
 const scopesFor = (a, k) => ({ none: [], status: [SC[a].st], gated: SC[a].g, own: [SC[a].st, ...SC[a].g], foreign: [SC[a === 'C' ? 'V' : 'C'].g[0]], mixed: [SC[a].st, ...SC[a].g, SC[a === 'C' ? 'V' : 'C'].g[0]] })[k];
@@ -24,31 +25,62 @@ const vmins = { missing: { omit: ['vmin'] }, undef: { vmin: undefined }, null: {
 for (const [n, c] of Object.entries(vmins)) for (const h of ['none', 'e16', 'v16', 'e18', 'v18', 'v16e18']) for (const p of ['int', 'ref']) for (const s of ['own', 'foreign'])
   add(`vmin.${n}.${h}.${p}.${s}`, { aud: 'V', held: HELD[h], protocol: PROTO[p], scopes: s === 'own' ? scopesFor('V', 'own') : [...scopesFor('V', 'own'), SC.C.g[0]], ...c });
 add('vmin.garbage.community.mixed', { aud: 'C', vmin: 'bogus', held: HELD.none, scopes: scopesFor('C', 'mixed') });
-// ---- redirect needs every input
-for (const a of ['C', 'V']) for (const o of ['secret16', 'secret18', 'user_id', 'hostname', 'state'])
+// ---- redirect needs every input (a missing one fails closed: no create, no redirect)
+for (const a of ['C', 'V']) for (const o of ['secret16', 'secret18', 'user_id', 'hostname', 'apikey'])
   add(`redir.omit.${o}.${a}`, { aud: a, held: HELD.none, scopes: scopesFor(a, 'own'), omit: [o] });
-for (const [n, c] of Object.entries({ userEmpty: { userId: '' }, userNull: { userId: null }, hostEmpty: { hostname: '' }, stateEmpty: { state: '' }, secretEmpty: { secrets: { PERSONA_TEMPLATE_ID_16PLUS: '' } }, secretNum: { secrets: { PERSONA_TEMPLATE_ID_16PLUS: 5 } }, userSpecial: { userId: 'auth0|u&x=1 y' }, stateSpecial: { state: 'a b&c=d' } }))
+for (const [n, c] of Object.entries({ userEmpty: { userId: '' }, userNull: { userId: null }, hostEmpty: { hostname: '' }, secretEmpty: { secrets: { PERSONA_TEMPLATE_ID_16PLUS: '' } }, secretNum: { secrets: { PERSONA_TEMPLATE_ID_16PLUS: 5 } }, keyEmpty: { secrets: { PERSONA_API_KEY: '' } }, userSpecial: { userId: 'auth0|u&x=1 y' }, hostCustom: { hostname: 'login.kitsune.example' } }))
   add(`redir.${n}`, { held: HELD.none, scopes: scopesFor('C', 'own'), ...c });
+// ---- inquiry creation (POST) and redirect: success per audience, hostnames, and every create failure mode
+for (const a of ['C', 'V']) {
+  add(`create.ok.${a}`, { aud: a, held: HELD.none, scopes: scopesFor(a, 'own') });
+  add(`create.ok.sentinels.${a}`, { aud: a, held: HELD.none, scopes: scopesFor(a, 'own'), create: { sentinels: true } });
+  add(`create.ok.gatedOnly.${a}`, { aud: a, held: HELD.none, scopes: scopesFor(a, 'gated') });
+  add(`create.ok.heldLower.${a}`, { aud: a, held: a === 'V' ? HELD.v16 : HELD.none, scopes: scopesFor(a, 'own') });
+  add(`create.ok.attempt.${a}`, { aud: a, held: att('not_of_age', a === 'V' ? '18plus' : '16plus'), scopes: scopesFor(a, 'own') });
+  add(`create.ok.hostCustom.${a}`, { aud: a, held: HELD.none, scopes: scopesFor(a, 'own'), hostname: 'login.kitsune.example' });
+  add(`create.ok.setMetaThrows.${a}`, { aud: a, held: HELD.none, scopes: scopesFor(a, 'own'), api: ['setMetadataThrows'] });
+  add(`create.ok.redirectThrows.${a}`, { aud: a, held: HELD.none, scopes: scopesFor(a, 'own'), api: ['redirectThrows'] });
+  const failures = {
+    s500: { status: 500 }, s404: { status: 404 }, s401: { status: 401 }, s422: { status: 422 }, notOk200: { status: 200, ok: false },
+    throws: { throws: true }, timeout: { timeout: true }, jsonThrows: { jsonThrows: true }, retNull: { ret: null },
+    bodyNull: { body: null }, bodyEmpty: { body: {} }, bodyStr: { body: 'x' }, bodyArr: { body: [] }, noData: { body: { included: [] } }, dataNoId: { body: { data: {} } },
+    idNull: { id: null }, idNum: { id: 5 }, idEmpty: { id: '' }, idSpace: { id: 'inq_a b' }, idMeta: { id: '../x?y=1&z=2' }, idLong101: { id: 'a'.repeat(101) }, idWhitespace: { id: ' inq_X ' },
+  };
+  for (const [n, f] of Object.entries(failures)) add(`create.fail.${n}.${a}`, { aud: a, held: HELD.none, scopes: scopesFor(a, 'own'), create: f });
+  // no create and no redirect when a redirect is impossible
+  for (const [p, protocol] of Object.entries(PROTO)) add(`create.noRedirect.${p}.${a}`, { aud: a, held: HELD.none, scopes: scopesFor(a, 'own'), protocol, canRedirect: false });
+  add(`create.noRedirect.held.${a}`, { aud: a, held: HELD.v18, scopes: scopesFor(a, 'own'), canRedirect: false });
+  add(`create.noRedirect.status.${a}`, { aud: a, held: HELD.none, scopes: scopesFor(a, 'status'), canRedirect: false });
+}
+// canRedirect false and refresh: still no create
+add('create.noRedirect.refresh.C', { held: HELD.none, scopes: scopesFor('C', 'own'), protocol: PROTO.ref, canRedirect: false });
+// the create failure leaves the gated scope withheld even when a lower level is held (mint what is held)
+add('create.fail.heldLower.V', { aud: 'V', held: HELD.v16, scopes: scopesFor('V', 'own'), create: { status: 500 } });
 // ---- corrupt stored shapes and last_attempts
 const corrupt = { osaNull: { osaRaw: null }, osaString: { osaRaw: 'x' }, osaArray: { osaRaw: [] }, vString: { osaRaw: { verifications: 'x' } }, vJunk: { osaRaw: { verifications: [null, 5, { level: 'bogus' }, { level: '16plus_estimated' }] } }, metaNull: { meta: null }, metaUndef: { meta: undefined }, metaOsaStr: { meta: { osa: 'x' } }, noMeta: { meta: {} } };
 for (const [n, c] of Object.entries(corrupt)) for (const p of ['int', 'ref']) add(`corrupt.${n}.${p}`, { protocol: PROTO[p], scopes: scopesFor('C', 'own'), ...c });
-const att = (o, t = '16plus') => ({ ...HELD.none, att: { [t]: o } });
 for (const [n, held] of Object.entries({ unmet16: att('not_of_age'), unmet16i: att('inconclusive'), badOutcome: att('weird'), other18only: att('not_of_age', '18plus'), metL: { v: ['16plus_estimated'], att: { '16plus': 'not_of_age' } }, metV: { v: ['18plus_estimated'], att: { '18plus': 'not_of_age', '16plus': 'inconclusive' } }, both: { v: [], att: { '16plus': 'not_of_age', '18plus': 'inconclusive' } } }))
   for (const a of ['C', 'V']) for (const p of ['int', 'ref']) add(`att.${n}.${a}.${p}`, { aud: a, held, protocol: PROTO[p], scopes: scopesFor(a, 'own') });
 // ---- api failure modes
-for (const m of ['removeTargetThrows', 'removeTargetAbsent', 'removeScopeThrows', 'removeScopeAbsent', 'setClaimThrows', 'redirectThrows'])
+for (const m of ['removeTargetThrows', 'removeTargetAbsent', 'removeScopeThrows', 'removeScopeAbsent', 'setClaimThrows', 'redirectThrows', 'setMetadataThrows'])
   for (const p of ['int', 'ref']) for (const h of ['none', 'e16']) add(`api.${m}.${p}.${h}`, { api: [m], held: HELD[h], protocol: PROTO[p], scopes: scopesFor('C', 'own') });
 for (const both of [['removeTargetThrows', 'removeScopeThrows'], ['removeTargetAbsent', 'removeScopeAbsent'], ['removeTargetThrows', 'removeScopeAbsent'], ['removeTargetAbsent', 'removeScopeThrows']])
   for (const p of ['int', 'ref']) for (const a of ['C', 'V']) add(`api.both.${both.join('+')}.${p}.${a}`, { api: both, aud: a, held: HELD.none, protocol: PROTO[p], scopes: scopesFor(a, 'own') });
 add('api.removeTargetThrows+setClaimThrows', { api: ['removeTargetThrows', 'removeScopeThrows', 'setClaimThrows'], held: HELD.none, protocol: PROTO.ref, scopes: scopesFor('C', 'own') });
 
 // ---- /continue
-const cont = (id, c) => cases.push({ id: 'k.' + id, kind: 'continue', aud: 'C', protocol: PROTO.int, query: Q, scopes: scopesFor(SC[c.aud] ? c.aud : 'C', 'own'), held: HELD.none, ...c });
+const cont = (id, c) => cases.push({ id: 'k.' + id, kind: 'continue', aud: 'C', protocol: PROTO.int, metadata: META, scopes: scopesFor(SC[c.aud] ? c.aud : 'C', 'own'), held: HELD.none, ...c });
 for (const [n, c] of Object.entries({ unknown: { aud: 'https://elsewhere' }, missing: { noRS: true }, empty: { aud: '' } })) cont(`aud.${n}`, { ...c, scopes: scopesFor('C', 'own'), fetch: { body: { vs: [['selfie']] } } });
 for (const [n, c] of Object.entries(vmins)) cont(`vmin.${n}`, { aud: 'V', fetch: { body: { vs: [['selfie']] } }, ...c });
-for (const [n, q] of Object.entries({ none: {}, empty: { 'inquiry-id': '' }, number: { 'inquiry-id': 5 }, null: { 'inquiry-id': null }, array: { 'inquiry-id': ['a'] }, badChars: { 'inquiry-id': '../x?y' }, space: { 'inquiry-id': 'a b' }, long100: { 'inquiry-id': 'a'.repeat(100) }, long101: { 'inquiry-id': 'a'.repeat(101) }, dash: { 'inquiry-id': 'inq-A_9' }, forged: { 'inquiry-id': 'inq_SYNTH1', status: 'completed', 'reference-id': 'auth0|SYNTHETICUSER0001', 'connect-id-over-16': 'true' } }))
-  cont(`iq.${n}`, { query: q, fetch: { body: { vs: [['selfie']] } } });
-cases.push({ id: 'k.iq.noQuery', kind: 'continue', aud: 'C', protocol: PROTO.int, scopes: scopesFor('C', 'own'), held: HELD.none, query: undefined });
+for (const [n, m] of Object.entries({ none: {}, empty: { persona_inquiry_id: '' }, number: { persona_inquiry_id: 5 }, null: { persona_inquiry_id: null }, array: { persona_inquiry_id: ['a'] }, badChars: { persona_inquiry_id: '../x?y' }, space: { persona_inquiry_id: 'a b' }, long100: { persona_inquiry_id: 'a'.repeat(100) }, long101: { persona_inquiry_id: 'a'.repeat(101) }, dash: { persona_inquiry_id: 'inq-A_9' }, otherKey: { inquiry_id: 'inq_SYNTH1' }, extraKeys: { persona_inquiry_id: 'inq_SYNTH1', other: 'x' } }))
+  cont(`iq.${n}`, { metadata: m, fetch: { body: { vs: [['selfie']] } } });
+// the id comes from transaction metadata only: the returning query string is never read
+cont('iq.queryIgnored', { query: { 'inquiry-id': 'inq_FORGED', status: 'completed', 'reference-id': 'auth0|SYNTHETICUSER0001', template: 'itmpl_SYNTHETIC16PLUS' }, fetch: { body: { vs: [['selfie']] } } });
+cont('iq.queryOnly', { metadata: {}, query: { 'inquiry-id': 'inq_FORGED' }, fetch: { body: { vs: [['selfie']] } } });
+cont('iq.queryOnlyNoMetadata', { metadata: undefined, query: { 'inquiry-id': 'inq_FORGED' }, fetch: { body: { vs: [['selfie']] } } });
+cont('iq.metadataNull', { metadata: null, fetch: { body: { vs: [['selfie']] } } });
+cont('iq.metadataString', { metadata: 'inq_SYNTH1', fetch: { body: { vs: [['selfie']] } } });
+cont('iq.metadataMissingQueryValid.V', { aud: 'V', metadata: undefined, query: { 'inquiry-id': 'inq_SYNTH1' }, fetch: { body: { vs: [['selfie']] } } });
 for (const [n, f] of Object.entries({ throws: { throws: true }, s500: { status: 500 }, s404: { status: 404 }, s401: { status: 401 }, notOk200: { status: 200, ok: false }, jsonThrows: { jsonThrows: true }, retNull: { ret: null }, retUndef: { ret: undefined }, bodyNull: { body: { raw: null } }, bodyEmpty: { body: { raw: {} } }, bodyStr: { body: { raw: 'x' } }, bodyArr: { body: { raw: [] } }, noData: { body: { raw: { included: [] } } }, dataNoRel: { body: { raw: { data: { attributes: { status: 'completed' } } } } } }))
   for (const a of ['C', 'V']) cont(`fetch.${n}.${a}`, { aud: a, fetch: f });
 cont('fetch.noApiKey', { omit: ['apikey'], fetch: { body: { vs: [['selfie']] } } });
@@ -86,7 +118,7 @@ cont('scopes.undefined', { scopes: undefined, fetch: { body: { vs: [['selfie']] 
 cont('scopes.foreign', { scopes: [...SC.C.g, SC.V.g[0]], fetch: { body: results.failC[1] } });
 // ---- /continue failure exits must behave the same when the level is ALREADY held (withholding is unconditional there)
 for (const h of ['e16', 'v18']) {
-  for (const [n, c] of Object.entries({ badId: { query: {} }, fetch500: { fetch: { status: 500 } }, fetchThrows: { fetch: { throws: true } }, bodyNull: { fetch: { body: { raw: null } } }, govOnly: { fetch: { body: { vs: [['gov']] } } }, selfieFail: { fetch: { body: { vs: [['selfie', { age: 'failed' }]] } } } }))
+  for (const [n, c] of Object.entries({ badId: { metadata: {} }, fetch500: { fetch: { status: 500 } }, fetchThrows: { fetch: { throws: true } }, bodyNull: { fetch: { body: { raw: null } } }, govOnly: { fetch: { body: { vs: [['gov']] } } }, selfieFail: { fetch: { body: { vs: [['selfie', { age: 'failed' }]] } } } }))
     for (const a of ['C', 'V']) cont(`held.${n}.${h}.${a}`, { aud: a, held: HELD[h], fetch: { body: { vs: [['selfie']] } }, ...c });
   for (const [n, c] of Object.entries({ garbage: { vmin: 'bogus' }, missing: { omit: ['vmin'] } })) cont(`held.vmin.${n}.${h}`, { aud: 'V', held: HELD[h], fetch: { body: { vs: [['selfie']] } }, ...c });
 }
