@@ -43,3 +43,30 @@ test("no app route directory for a Persona/continue return", () => {
   const dirs = readdirSync(path.join(root, "app"));
   assert.equal(dirs.some((d) => /persona|continue|verification-return/i.test(d)), false);
 });
+
+test("only the SDK client definition and lib/auth/session.ts import the Auth0 SDK client", () => {
+  const importers = files
+    .filter((f) => /from\s+["']@\/lib\/auth0["']|from\s+["']@auth0\/nextjs-auth0\/server["']/.test(readFileSync(f, "utf8")))
+    .map((f) => path.relative(root, f));
+  assert.deepEqual(importers.sort(), ["lib/auth/session.ts", "lib/auth0.ts"]);
+});
+
+test("identity projection and labels modules import no SDK or Next.js", () => {
+  for (const name of ["identityProjection.ts", "identityLabels.ts"]) {
+    const src = readFileSync(path.join(root, "lib", "auth", name), "utf8");
+    assert.doesNotMatch(src, /from\s+["'](next|@auth0|@\/lib\/auth0)/, name);
+  }
+});
+
+test("the temporary dev token-claims route is gone", () => {
+  assert.equal(statSyncExists(path.join(root, "app", "api", "dev")), false);
+});
+
+function statSyncExists(p: string): boolean {
+  try {
+    statSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}

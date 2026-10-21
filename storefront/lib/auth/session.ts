@@ -68,6 +68,45 @@ export function decodeJwtPayloadUnverified(token: string): DecodedAccessTokenCla
 }
 
 /**
+ * CACHED-ONLY read of the audience tokens already held in the session
+ * cookie, for the Identity Inspector (docs/slice2a-design-note.md Decision
+ * 8). Uses auth0.getSession() (cookie decrypt, no network). It NEVER calls
+ * getAccessToken: no refresh, no Action run, no cookie write.
+ *
+ * The SDK can hold several entries per audience (it dedupes on audience
+ * plus requested scope), so this returns EVERY candidate for each listed
+ * audience (session.accessTokens[] entries and session.tokenSet); the
+ * caller picks deterministically. Returns null when there is no session.
+ */
+export async function readCachedAudienceTokens(
+  audiences: string[],
+): Promise<Map<string, { token: string; expiresAt: number }[]> | null> {
+  const session = await auth0.getSession();
+  if (!session) {
+    console.log("[debug] readCachedAudienceTokens: no session");
+    return null;
+  }
+  const candidates: { audience?: string; accessToken: string; expiresAt: number }[] = [];
+  if (Array.isArray(session.accessTokens)) {
+    candidates.push(...session.accessTokens);
+  }
+  if (session.tokenSet) {
+    candidates.push(session.tokenSet);
+  }
+  const byAudience = new Map<string, { token: string; expiresAt: number }[]>();
+  for (const candidate of candidates) {
+    if (typeof candidate.audience !== "string" || !audiences.includes(candidate.audience)) {
+      continue;
+    }
+    const list = byAudience.get(candidate.audience) ?? [];
+    list.push({ token: candidate.accessToken, expiresAt: candidate.expiresAt });
+    byAudience.set(candidate.audience, list);
+  }
+  console.log(`[debug] readCachedAudienceTokens: audiences with cached tokens=${byAudience.size}`);
+  return byAudience;
+}
+
+/**
  * Guard outcome for a gated route (docs/slice2a-design-note.md Decision 2):
  *   - "unauthenticated": no session; the page renders the same page (i)
  *     flow (login first, via the SDK /auth/login).
