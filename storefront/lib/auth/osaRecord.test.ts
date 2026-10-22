@@ -15,7 +15,15 @@ import {
 } from "./osaRecord.ts";
 
 const AT = "2026-10-14T00:00:00.000Z";
-const rec = (level = "16plus_estimated") => ({ level, method: "selfie", provider: "persona", verified_at: AT });
+const rec = (level = "16plus_estimated") => ({
+  level,
+  method: "selfie",
+  provider: "persona",
+  verification_types: ["verification/selfie"],
+  verified_at: AT,
+  inquiry_id: "inq_ABC123",
+});
+const SIX = ["inquiry_id", "level", "method", "provider", "verification_types", "verified_at"];
 const NS = "https://claims.kitsunekollective.demo/osa/";
 
 function fakeIdToken(payload: Record<string, unknown>): string {
@@ -27,28 +35,62 @@ test("claim name is the exact namespaced osa/record", () => {
   assert.equal(OSA_RECORD_CLAIM, "https://claims.kitsunekollective.demo/osa/record");
 });
 
-test("sanitize: keeps exactly the four keys and drops everything else", () => {
-  const out = sanitizeOsaRecords([{ ...rec(), inquiry_id: "inq_1", template_id: "t", verification_types: ["x"], birthdate: "SENTINEL" }]);
+test("sanitize: keeps exactly the six keys and drops everything else (template_id, attempts, outcome, PII)", () => {
+  const out = sanitizeOsaRecords([{ ...rec(), template_id: "itmpl_x", outcome: "not_of_age", threshold: "16plus", last_attempt: {}, birthdate: "SENTINEL" }]);
   assert.deepEqual(out, [rec()]);
-  assert.deepEqual(Object.keys(out![0]).sort(), ["level", "method", "provider", "verified_at"]);
+  assert.deepEqual(Object.keys(out![0]).sort(), SIX);
 });
 
-test("sanitize: caps at 20 items", () => {
-  assert.equal(sanitizeOsaRecords(Array.from({ length: 30 }, () => rec()))!.length, 20);
+test("sanitize: caps at 8 items, and a dropped item does not use up a slot", () => {
+  assert.equal(sanitizeOsaRecords(Array.from({ length: 30 }, () => rec()))!.length, 8);
+  assert.equal(sanitizeOsaRecords([null, { level: "bogus" }, ...Array.from({ length: 9 }, () => rec())])!.length, 8);
 });
 
-test("sanitize: drops items with a bad level, non-string or oversized fields, or a non-date verified_at", () => {
+test("sanitize: drops items with a bad level, method, provider or verified_at", () => {
   const out = sanitizeOsaRecords([
     null, 5, "x", [],
     { ...rec(), level: "bogus" },
     { ...rec(), level: undefined },
+    { ...rec(), method: "face" },
     { ...rec(), method: 5 },
-    { ...rec(), provider: "p".repeat(101) },
+    { ...rec(), method: "x".repeat(40) },
+    { ...rec(), provider: "okta" },
+    { ...rec(), provider: 5 },
     { ...rec(), verified_at: "not a date" },
+    { ...rec(), verified_at: "2026-10-14" },
+    { ...rec(), verified_at: "2026-13-45T00:00:00.000Z" },
+    { ...rec(), verified_at: AT + "x".repeat(40) },
     { ...rec(), verified_at: null },
     rec("18plus_verified"),
   ]);
   assert.deepEqual(out, [rec("18plus_verified")]);
+});
+
+test("sanitize: the closed method set is selfie, connectid, government_id; provider persona only", () => {
+  const out = sanitizeOsaRecords(["selfie", "connectid", "government_id"].map((method) => ({ ...rec(), method })));
+  assert.deepEqual(out!.map((r) => r.method), ["selfie", "connectid", "government_id"]);
+});
+
+test("sanitize: a bad inquiry_id is omitted and the item kept", () => {
+  for (const bad of ["inq_a_b", "abc", 5, null, "inq_", "inq_" + "a".repeat(61), "inq_ x"]) {
+    const out = sanitizeOsaRecords([{ ...rec(), inquiry_id: bad }]);
+    assert.equal(out!.length, 1);
+    assert.equal("inquiry_id" in out![0], false);
+  }
+  assert.equal(sanitizeOsaRecords([{ ...rec(), inquiry_id: "inq_" + "a".repeat(60) }])![0].inquiry_id?.length, 64);
+});
+
+test("sanitize: verification_types keeps at most 5 valid entries; bad entries are dropped and the array may be empty", () => {
+  const out = sanitizeOsaRecords([
+    { ...rec(), verification_types: ["verification/selfie", "phone", 5, null, "verification/UPPER", "verification/" + "a".repeat(60), "verification/a b"] },
+    { ...rec(), verification_types: ["verification/a", "verification/b", "verification/c", "verification/d", "verification/e", "verification/f", "verification/g"] },
+    { ...rec(), verification_types: "verification/selfie" },
+    { ...rec(), verification_types: undefined },
+    { ...rec(), verification_types: ["nope"] },
+  ]);
+  assert.deepEqual(out![0].verification_types, ["verification/selfie"]);
+  assert.equal(out![1].verification_types.length, 5);
+  assert.deepEqual(out!.slice(2).map((r) => r.verification_types), [[], [], []]);
 });
 
 test("sanitize: null (no usable records) for non-arrays, empty arrays and arrays with nothing valid", () => {
@@ -87,11 +129,17 @@ test("apply: preserves the previous records when the incoming ID token is null o
   }
 });
 
-test("apply: a preserved previous value is re-sanitised (bounded, four keys)", () => {
-  const dirty = Array.from({ length: 25 }, () => ({ ...rec(), inquiry_id: "inq_1" }));
+test("apply: a preserved previous value is re-sanitised (bounded, six keys)", () => {
+  const dirty = Array.from({ length: 25 }, () => ({ ...rec(), template_id: "itmpl_x" }));
   const out = applyOsaRecord({ user: { sub: "u", [OSA_RECORD_CLAIM]: dirty } }, null, defaultFilter);
-  assert.equal(out.user[OSA_RECORD_CLAIM].length, 20);
-  assert.deepEqual(Object.keys(out.user[OSA_RECORD_CLAIM][0]).sort(), ["level", "method", "provider", "verified_at"]);
+  assert.equal(out.user[OSA_RECORD_CLAIM].length, 8);
+  assert.deepEqual(Object.keys(out.user[OSA_RECORD_CLAIM][0]).sort(), SIX);
+});
+
+test("apply: an old four-key claim already in the session is kept as far as it validates (no six-key fields invented)", () => {
+  const old = { level: "16plus_estimated", method: "selfie", provider: "persona", verified_at: AT };
+  const out = applyOsaRecord({ user: { sub: "u", [OSA_RECORD_CLAIM]: [old] } }, null, defaultFilter);
+  assert.deepEqual(out.user[OSA_RECORD_CLAIM], [{ ...old, verification_types: [] }]);
 });
 
 test("apply: the claim stays out when there are no records anywhere", () => {
