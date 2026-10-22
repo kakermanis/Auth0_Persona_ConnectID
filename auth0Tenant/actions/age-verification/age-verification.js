@@ -152,16 +152,36 @@ function answerFor(verification, threshold, fields) {
   return { answer: 'none' };
 }
 
-function evaluateInquiry(inquiryBody, { userId, expectedTemplateId, threshold } = {}) {
+// TEMPORARY debug facts (remove before production): identifiers, booleans and codes only, never a value.
+// Statuses and types come from Persona; anything that is not a plain lowercase token is reported as "other".
+const codeOf = (v) => (typeof v === 'string' && /^[a-z_/-]{1,60}$/.test(v) ? v : 'other');
+
+function describeVerification(verification, threshold, fields, answer) {
+  const base = `type=${codeOf(verification.type)} status=${codeOf(verification.attributes?.status)} answer=${answer}`;
+  if (verification.type === SELFIE) {
+    const s = checkStatus(verification, SELFIE_AGE_CHECK);
+    return `${base} ageCheckPresent=${s !== undefined} ageCheckStatus=${s === undefined ? 'none' : codeOf(s)}`;
+  }
+  if (verification.type === CONNECT_ID) {
+    const field = fields?.[threshold === '16plus' ? 'connect_id_over_16' : 'connect_id_over_18'];
+    return `${base} fieldPresent=${field !== undefined} fieldType=${typeof field?.value}`;
+  }
+  return base;
+}
+
+function evaluateInquiry(inquiryBody, { userId, expectedTemplateId, threshold, trace = [] } = {}) {
   if (!AGE_KEYS.has(threshold)) return inconclusive('invalid_threshold');
   if (typeof expectedTemplateId !== 'string' || expectedTemplateId === '') return inconclusive('invalid_template_config');
   if (typeof userId !== 'string' || userId === '') return inconclusive('invalid_user');
   const data = isObj(inquiryBody) ? inquiryBody.data : undefined;
   if (!isObj(data) || !isObj(data.attributes) || !isObj(data.relationships)) return inconclusive('malformed_response');
 
-  if (data.attributes.status !== 'completed') return inconclusive('not_completed');
+  const isCompleted = data.attributes.status === 'completed';
+  const templateMatch = data.relationships['inquiry-template']?.data?.id === expectedTemplateId;
+  trace.push(`inquiry_completed=${isCompleted} template_match=${templateMatch}`);
+  if (!isCompleted) return inconclusive('not_completed');
   if (data.attributes['reference-id'] !== userId) return inconclusive('reference_id_mismatch');
-  if (data.relationships['inquiry-template']?.data?.id !== expectedTemplateId) return inconclusive('template_mismatch');
+  if (!templateMatch) return inconclusive('template_mismatch');
 
   const refs = data.relationships.verifications?.data;
   const included = inquiryBody.included;
@@ -176,6 +196,7 @@ function evaluateInquiry(inquiryBody, { userId, expectedTemplateId, threshold } 
     if (!ver) return inconclusive('malformed_response');
     if (typeof ver.type === 'string') types.push(ver.type);
     const r = answerFor(ver, threshold, fields);
+    trace.push('verification ' + describeVerification(ver, threshold, fields, r.answer));
     if (r.answer === 'yes' && (!best || (r.assurance === 'verified' && best.assurance !== 'verified'))) best = r;
     else if (r.answer === 'no') anyNo = true;
   }
@@ -339,7 +360,13 @@ async function onContinuePostLogin(event, api) {
     } catch (_e) { 
       log(inquiryId, 'inconclusive'); return refuse(); 
     } // no write
-    const result = evaluateInquiry(body, { userId: event.user?.user_id, expectedTemplateId: templateId, threshold: ctx.thresholdKey });
+    const trace = [];
+    const result = evaluateInquiry(body, { userId: event.user?.user_id, expectedTemplateId: templateId, threshold: ctx.thresholdKey, trace });
+    // TEMPORARY debug (remove before production): why a verification did or did not pass. Codes and booleans only.
+    for (const line of trace) {
+      console.log(`age-verification DEBUG inquiry=${inquiryId} ${line}`);
+    }
+    console.log(`age-verification DEBUG inquiry=${inquiryId} threshold=${ctx.thresholdKey} ok=${result?.ok === true} reason=${result?.reason || '-'}`);
     const at = new Date().toISOString();
     if (result?.ok === true) {
       const update = addVerification(osa, { level: result.level, provider: 'persona', method: result.method, template_id: templateId, inquiry_id: inquiryId, verification_types: result.verificationTypes, verified_at: at });

@@ -14,7 +14,7 @@ const M = {
   M4: ['skip reference-id check', "if (data.attributes['reference-id'] !== userId) return inconclusive('reference_id_mismatch');", ""],
   M5: ['mint from event.user after a write', "    removeScopes(api, gatedToRemove(threshold, [], !satisfies(computeClaims(osa.verifications), requiredLevel)));\n    setClaims(api, osa, ctx);", "    removeScopes(api, gatedToRemove(threshold, [], !satisfies(computeClaims(osa.verifications), requiredLevel)));\n    setClaims(api, asObject(event.user?.app_metadata?.osa), ctx);"],
   M6: ['redirect on refresh', "event.transaction.protocol === REFRESH || !api.redirect.canRedirect()", "!api.redirect.canRedirect()"],
-  M7: ['drop template check', "if (data.relationships['inquiry-template']?.data?.id !== expectedTemplateId) return inconclusive('template_mismatch');", ""],
+  M7: ['drop template check', "if (!templateMatch) return inconclusive('template_mismatch');", ""],
   M8: ['log the raw body', "const result = evaluateInquiry(body,", "console.log(JSON.stringify(body)); const result = evaluateInquiry(body,"],
   M9: ['read birthdate', "const fields = data.attributes.fields;", "const fields = data.attributes.fields; void fields?.birthdate?.value;"],
   M10: ['treat government-id passed as a level', "  // verification/government-id: NO level yet (Criterion G / OQ8). Everything else: unknown, nothing.\n  return { answer: 'none' };", "  if (verification.type === GOV_ID && passed) return { answer: 'yes', method: 'government_id', assurance: 'verified' };\n  return { answer: 'none' };"],

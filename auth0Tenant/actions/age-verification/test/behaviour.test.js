@@ -19,7 +19,8 @@ const redirects = (raw) => raw.calls.filter((c) => c.op === 'redirect.sendUserTo
 const posts = (raw) => raw.fetches.filter((f) => f.method === 'POST');
 const metaSets = (raw) => raw.calls.filter((c) => c.op === 'transaction.setMetadata');
 // TEMPORARY: the Action emits live-test debug lines (persona_create_start, _success, persona_redirecting); remove this filter with them.
-const DEBUG_LOG = /^age-verification outcome=persona_(create_start|create_inquiry_success|redirecting)/;
+const DEBUG_LOG = /^age-verification (outcome=persona_(create_start|create_inquiry_success|redirecting)|DEBUG )/;
+const debugLines = (raw) => raw.logs.map((l) => l.text).filter((t) => t.startsWith('age-verification DEBUG '));
 const logLines = (raw) => raw.logs.map((l) => l.text).filter((t) => !DEBUG_LOG.test(t));
 const written = (raw) => raw.calls.filter((c) => c.op === 'user.setAppMetadata').map((c) => c.args[1]);
 
@@ -216,8 +217,7 @@ for (const [name, aud, body, level, outcome] of cont) {
   test(`continue: ${name}`, async () => {
     const { raw } = await runCase({ kind: 'continue', aud, protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: HELD.none, scopes: aud === 'V' ? VAULT : COMM, fetch: { body } }, impl);
     assert.equal(raw.fetches.length, 1);
-    assert.equal(raw.logs.length, 1);
-    assert.equal(raw.logs[0].text, `age-verification inquiry=inq_SYNTH1 outcome=${outcome}`);
+    assert.deepEqual(logLines(raw), [`age-verification inquiry=inq_SYNTH1 outcome=${outcome}`]);
     const osa = written(raw)[0];
     assert.equal(written(raw).length, 1);
     const gated = aud === 'V' ? ['access:collectors_vault'] : ['read:community_lounge', 'write:community_lounge'];
@@ -321,4 +321,61 @@ test('Persona request: one GET with bearer + kebab inflection; the raw API key n
   assert.equal(raw.fetches[0].headers['Key-Inflection'], 'kebab');
   assert.equal(raw.fetches[0].headers.Authorization, '<REDACTED>');
   assert.ok(!JSON.stringify(raw).includes('sk_test_SENTINEL-RAW-API-KEY-123'));
+});
+
+// ---- TEMPORARY reason-code debug lines from onContinuePostLogin (identifiers, booleans and codes only; never values)
+const P = 'age-verification DEBUG inquiry=inq_SYNTH1';
+const debugCases = [
+  ['16+ selfie passes', 'C', { vs: [['selfie']] }, [
+    `${P} inquiry_completed=true template_match=true`,
+    `${P} verification type=verification/selfie status=passed answer=yes ageCheckPresent=true ageCheckStatus=passed`,
+    `${P} threshold=16plus ok=true reason=-`]],
+  ['selfie age check missing names the cause by name only', 'C', { vs: [['selfie', { age: null }]] }, [
+    `${P} inquiry_completed=true template_match=true`,
+    `${P} verification type=verification/selfie status=passed answer=none ageCheckPresent=false ageCheckStatus=none`,
+    `${P} threshold=16plus ok=false reason=no_affirmative_result`]],
+  ['18+ ConnectID without the connect_id_over_18 field (unpublished template)', 'V', { vs: [['connect']] }, [
+    `${P} inquiry_completed=true template_match=true`,
+    `${P} verification type=verification/digital-id-connect-id status=passed answer=none fieldPresent=false fieldType=undefined`,
+    `${P} threshold=18plus ok=false reason=no_affirmative_result`]],
+  ['ConnectID false: field present, typeof only, never the value', 'C', { vs: [['connect']], fields: { connect_id_over_16: false } }, [
+    `${P} inquiry_completed=true template_match=true`,
+    `${P} verification type=verification/digital-id-connect-id status=passed answer=no fieldPresent=true fieldType=boolean`,
+    `${P} threshold=16plus ok=false reason=age_check_negative`]],
+  ['ConnectID string value reports typeof string', 'C', { vs: [['connect']], fields: { connect_id_over_16: 'true' } }, [
+    `${P} inquiry_completed=true template_match=true`,
+    `${P} verification type=verification/digital-id-connect-id status=passed answer=none fieldPresent=true fieldType=string`,
+    `${P} threshold=16plus ok=false reason=no_affirmative_result`]],
+  ['government ID yields no answer', 'C', { vs: [['gov']] }, [
+    `${P} inquiry_completed=true template_match=true`,
+    `${P} verification type=verification/government-id status=passed answer=none`,
+    `${P} threshold=16plus ok=false reason=no_affirmative_result`]],
+  ['inquiry not completed', 'C', { vs: [['selfie']], status: 'pending' }, [
+    `${P} inquiry_completed=false template_match=true`,
+    `${P} threshold=16plus ok=false reason=not_completed`]],
+  ['template mismatch', 'C', { vs: [['selfie']], tpl: 'other' }, [
+    `${P} inquiry_completed=true template_match=false`,
+    `${P} threshold=16plus ok=false reason=template_mismatch`]],
+  ['reference-id mismatch', 'C', { vs: [['selfie']], ref: 'other' }, [
+    `${P} inquiry_completed=true template_match=true`,
+    `${P} threshold=16plus ok=false reason=reference_id_mismatch`]],
+  ['malformed body', 'C', { raw: {} }, [`${P} threshold=16plus ok=false reason=malformed_response`]],
+];
+for (const [name, aud, body, want] of debugCases) {
+  test(`continue debug: ${name}`, async () => {
+    const { raw } = await runCase({ kind: 'continue', aud, protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: HELD.none, scopes: aud === 'V' ? VAULT : COMM, fetch: { body } }, impl);
+    assert.deepEqual(debugLines(raw), want.map((l) => (aud === 'V' ? l.replace('threshold=16plus', 'threshold=18plus') : l)));
+  });
+}
+test('continue debug: no debug line when the id is refused or the fetch fails', async () => {
+  for (const c of [{ metadata: {} }, { fetch: { status: 500 } }, { fetch: { throws: true } }]) {
+    const { raw } = await runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: HELD.none, scopes: COMM, ...c }, impl);
+    assert.deepEqual(debugLines(raw), []);
+  }
+});
+test('continue debug: lines carry no field value, user id, API key, PII sentinel or hostname', async () => {
+  const { raw } = await runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: HELD.none, scopes: COMM, fetch: { body: { vs: [['selfie'], ['connect'], ['gov']], fields: { connect_id_over_16: true }, extra: true } } }, impl);
+  const text = debugLines(raw).join('\n');
+  assert.ok(text.length > 0);
+  assert.ok(!/SYNTHETICUSER|sk_test|SENTINEL|sentinel|tenant\.example|itmpl_/.test(text));
 });

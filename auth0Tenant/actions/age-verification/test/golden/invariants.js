@@ -63,12 +63,17 @@ function violations(c, raw, event, reads = []) {
   // TEMPORARY debug allowlist: live-test debug lines in the Action that print the template id, the inquiry id and the
   // redirect URL. Remove these patterns (and the lines in the Action) before production. Anything else stays forbidden.
   const TOKEN = '[A-Za-z0-9_-]{1,100}';
+  const CODE = '(?:[a-z_/-]{1,60}|other|none)';
   const debugLogs = [
     /^age-verification outcome=persona_create_start$/,
     /^age-verification outcome=persona_create_start using template: itmpl_[A-Za-z0-9_-]+$/,
     new RegExp(`^age-verification outcome=persona_create_inquiry_success: ${TOKEN}$`),
     new RegExp(`^age-verification outcome=persona_redirecting: ${TOKEN}$`),
     new RegExp(`^age-verification outcome=persona_redirecting to: https://withpersona\\.com/integrations/auth0-verify\\?inquiry-id=${TOKEN}&auth0-domain=[A-Za-z0-9.-]+$`),
+    // onContinuePostLogin reason-code lines: identifiers, booleans and codes only, never a field value or PII.
+    new RegExp(`^age-verification DEBUG inquiry=${TOKEN} inquiry_completed=(true|false) template_match=(true|false)$`),
+    new RegExp(`^age-verification DEBUG inquiry=${TOKEN} threshold=(16plus|18plus) ok=(true|false) reason=([a-z_]+|-)$`),
+    new RegExp(`^age-verification DEBUG inquiry=${TOKEN} verification type=${CODE} status=${CODE} answer=(yes|no|none)( ageCheckPresent=(true|false) ageCheckStatus=${CODE}| fieldPresent=(true|false) fieldType=(boolean|string|number|object|undefined|bigint|symbol|function))?$`),
   ];
   for (const l of raw.logs) if (!okLog.test(l.text) && !okLogs.includes(l.text) && !debugLogs.some((re) => re.test(l.text))) bad('I7', 'log line: ' + l.text.slice(0, 60));
   // I8: redirect target and params exactly; the inquiry id is in transaction metadata strictly before the redirect.
