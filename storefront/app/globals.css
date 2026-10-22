@@ -21,6 +21,8 @@
   --text-secondary: #66665e; /* Soft muted text */
   --accent-crimson: #d81d1d; /* Signature Japanese Crimson */
   --border-color: #e2e2d8; /* Light parchment border */
+  --status-held: #1a7f37; /* Green check (4.6:1 on parchment, 5.1:1 on white) */
+  --status-not-held: #8a6414; /* Muted amber ring (4.9:1 on parchment, 5.4:1 on white) */
 
   --background: var(--bg-primary);
   --foreground: var(--text-primary);
@@ -33,6 +35,8 @@
   --text-secondary: #9e9e96; /* Soft muted cream text */
   --accent-crimson: #d81d1d;
   --border-color: #333333;
+  --status-held: #3fb950; /* Green check (6.9:1 on obsidian, 6.1:1 on card) */
+  --status-not-held: #c9a24a; /* Muted amber ring (7.3:1 on obsidian, 6.5:1 on card) */
 
   --background: var(--bg-primary);
   --foreground: var(--text-primary);

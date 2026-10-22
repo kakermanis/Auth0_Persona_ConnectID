@@ -98,3 +98,20 @@ test("config_error (VAULT_MIN_LEVEL missing): unavailable page, no login path", 
   assert.equal(hrefs(html).some((h) => h.startsWith(LOGIN_PREFIX)), false);
   assert.doesNotMatch(html, /Persona/);
 });
+
+const VAULT_INTRO =
+  "The Collector's Vault contains material that Australian online safety law treats as restricted to adults (material that is, or is likely to be, rated R18+ or similar). Under Part 9 of the Online Safety Act 2021, access to this kind of material must be behind an age check, so that people under 18 cannot get in. That is why we ask. To enter, we need to check that you are 18 or older. You do not have to: you can decline and keep browsing the rest of the store.";
+
+test("interstitial intro is the compliance-drafted Part 9 wording, exactly, with no 16 / Part 4A / punitive wording", async () => {
+  const html = await render({ status: "unauthenticated" });
+  assert.ok(html.includes(VAULT_INTRO));
+  assert.match(html, /Part 9/);
+  assert.doesNotMatch(html, /\b16\b|Part 4A|Community Lounge|too young|not allowed|ineligible|banned/i);
+  assert.match(html, /Age check needed for the Collector's Vault/);
+});
+
+test("verified vault content makes no level, method or age claim", async () => {
+  const html = await render({ status: "verified" });
+  assert.ok(html.includes("You now have access to the Vault. Vault content is coming in a future update."));
+  assert.doesNotMatch(html, /verified|estimate|selfie|\b18\b/i);
+});

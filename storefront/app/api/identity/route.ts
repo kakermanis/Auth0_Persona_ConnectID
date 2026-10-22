@@ -11,55 +11,28 @@
 import { NextResponse } from "next/server";
 import { readCachedAudienceTokens } from "@/lib/auth/session";
 import { projectIdentity, type AudienceInput } from "@/lib/auth/identityProjection";
-import { resolveGateConfig } from "@/lib/auth/verificationConfig";
+import { listInspectedAudiences } from "@/lib/auth/identityAudiences";
 
 const HEADERS = {
   "Cache-Control": "no-store",
   Vary: "Cookie",
 };
 
-// The Vault audience does not depend on the minimum level, so any valid
-// level yields its fixed audience for listing.
-const AUDIENCE_LOOKUP_LEVEL = "18plus_estimated";
-
-interface AudienceSlot {
-  input: AudienceInput;
-  configured: boolean;
-}
-
-function buildSlots(): AudienceSlot[] {
-  const community = resolveGateConfig("16plus", {});
-  const vault = resolveGateConfig("18plus", { VAULT_MIN_LEVEL: process.env.VAULT_MIN_LEVEL });
-  const vaultLookup = resolveGateConfig("18plus", { VAULT_MIN_LEVEL: AUDIENCE_LOOKUP_LEVEL });
-  if (!community.ok || !vaultLookup.ok) {
-    throw new Error("gate registry unavailable");
-  }
-  return [
-    {
-      input: { name: "community", audience: community.config.audience, candidates: [] },
-      configured: true,
-    },
-    {
-      input: { name: "vault", audience: vaultLookup.config.audience, candidates: [] },
-      configured: vault.ok,
-    },
-  ];
-}
-
 export async function GET() {
   try {
     console.log("[debug] api/identity: request");
-    const slots = buildSlots();
-    const tokens = await readCachedAudienceTokens(slots.map((slot) => slot.input.audience));
+    const audiences = listInspectedAudiences({ VAULT_MIN_LEVEL: process.env.VAULT_MIN_LEVEL });
+    const tokens = await readCachedAudienceTokens(audiences.map((entry) => entry.audience));
     if (tokens === null) {
       console.log("[debug] api/identity: 401 unauthenticated");
       return new NextResponse(null, { status: 401, headers: HEADERS });
     }
-    const inputs: AudienceInput[] = slots.map((slot) => {
-      if (!slot.configured) {
-        return { ...slot.input, candidates: [] };
+    const inputs: AudienceInput[] = audiences.map((entry) => {
+      let candidates = tokens.get(entry.audience) ?? [];
+      if (!entry.configured) {
+        candidates = [];
       }
-      return { ...slot.input, candidates: tokens.get(slot.input.audience) ?? [] };
+      return { name: entry.name, audience: entry.audience, candidates };
     });
     const body = projectIdentity(inputs, Math.floor(Date.now() / 1000));
     console.log(`[debug] api/identity: 200 statuses=${body.tokens.map((a) => a.status).join(",")} identity=${body.identity !== null}`);

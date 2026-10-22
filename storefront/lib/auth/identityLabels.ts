@@ -27,12 +27,31 @@ export function lastAttemptRowLabel(source: unknown): string {
 export const LAST_ATTEMPT_NOTE =
   "Used only to route you back to the right page. It does not decide access.";
 
-export const CAPTION_INFORMATIONAL =
-  "This panel is informational. Each page decides access from its own token. It shows only your own details and is not shared.";
-export const CAPTION_CACHED =
-  "Shows the most recent cached token, as of last refresh.";
-export const RETENTION_NOTE =
-  "Shown from your own session. We keep only the result, the method you chose, the provider and the date; the provider destroys the documents or images you submitted (s 63F(3)(a)).";
+export const RECORD_LABELS = {
+  level: "Age Level:",
+  method: "Method:",
+  provider: "Provider:",
+  date: "Date:",
+} as const;
+
+/** Readable yes/no level for a verification record; never a numeric age or band. */
+export function describeRecordLevel(level: unknown): string {
+  switch (level) {
+    case "16plus_estimated":
+      return "16+ estimated";
+    case "16plus_verified":
+      return "16+ verified";
+    case "18plus_estimated":
+      return "18+ estimated";
+    case "18plus_verified":
+      return "18+ verified";
+    default:
+      return "unrecognised level";
+  }
+}
+
+export const AUD_LABEL = "aud";
+export const SCOPE_LABEL = "scope";
 
 const COULD_NOT_COMPLETE = "Age check could not be completed";
 
@@ -60,3 +79,16 @@ export function describeClaimHeld(held: boolean): string {
   }
   return "Not held";
 }
+
+export const DECODED_TOKENS_LABEL = "Decoded Tokens";
+export const DECODED_HEADER_LINE = "Cached token, as of last refresh";
+export const DECODED_NOTE =
+  "These are the decoded contents of your own session tokens. Values inside them are technical labels used by this site to route you to the right page. They are not statements about you, and they do not decide what you can see.";
+export const DECODED_NOTE_LAST_ATTEMPT =
+  "A label such as 'not_of_age' only means an age check was not confirmed at the time. It says nothing about who you are or how old you are.";
+export const DECODED_CAVEAT =
+  "Decoded for display only. The signature is not checked here, so treat these values as what the token says, not as proof.";
+export const DECODED_LOADING_TEXT = "Loading";
+export const DECODED_ERROR_TEXT = "Could not load the decoded tokens.";
+export const DECODED_EMPTY_TEXT = "No tokens are cached yet.";
+export const COPY_DECODED_LABEL = "Copy decoded JSON";

@@ -11,20 +11,22 @@
 import type { AudienceView, MergedIdentity } from "@/lib/auth/identityProjection";
 import { LEVEL_NAMES } from "@/lib/auth/verificationConfig";
 import {
-  CAPTION_CACHED,
-  CAPTION_INFORMATIONAL,
+  AUD_LABEL,
   EXPIRED_LABEL,
   FRESHNESS_LINE,
   LAST_ATTEMPT_NOTE,
   NOTHING_LOADED_TEXT,
-  RETENTION_NOTE,
+  RECORD_LABELS,
+  SCOPE_LABEL,
   TECHNICAL_DETAILS_LABEL,
   TOKEN_DETAILS_LABEL,
   describeAttemptedThreshold,
   describeClaimHeld,
   describeLastAttemptOutcome,
+  describeRecordLevel,
   lastAttemptRowLabel,
 } from "@/lib/auth/identityLabels";
+import { DecodedTokensSection } from "@/components/DecodedTokensSection";
 import { CheckCircleIcon, OutlineCircleIcon } from "@/components/icons";
 
 export type InspectorState =
@@ -68,7 +70,11 @@ function ClaimRow(props: { level: (typeof LEVEL_NAMES)[number]; held: boolean })
     <li data-claim={level} className="flex items-center justify-between gap-3 text-sm">
       <code className="font-mono text-xs">{level}</code>
       <span className="flex items-center gap-1.5 font-medium">
-        {held ? <CheckCircleIcon className="w-4 h-4" /> : <OutlineCircleIcon className="w-4 h-4 opacity-60" />}
+        {held ? (
+          <CheckCircleIcon className="w-4 h-4 text-[var(--status-held)]" />
+        ) : (
+          <OutlineCircleIcon className="w-4 h-4 text-[var(--status-not-held)]" />
+        )}
         <span>{describeClaimHeld(held)}</span>
       </span>
     </li>
@@ -112,16 +118,22 @@ function IdentityView({ identity, tokens }: { identity: MergedIdentity; tokens: 
           {osa.verification.map((record) => (
             <li
               key={`${record.level}-${record.verified_at}`}
-              className="rounded border border-[var(--border-color)] bg-[var(--bg-surface)] p-2 text-xs space-y-0.5"
+              data-record="true"
+              className="rounded border border-[var(--border-color)] bg-[var(--bg-surface)] p-2 text-xs"
             >
-              <code className="font-mono">{record.level}</code>
-              <p>method you chose: {record.method}</p>
-              <p>provider: {record.provider}</p>
-              <p>date: {record.verified_at}</p>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                <dt className="text-[var(--text-secondary)]">{RECORD_LABELS.level}</dt>
+                <dd>{describeRecordLevel(record.level)}</dd>
+                <dt className="text-[var(--text-secondary)]">{RECORD_LABELS.method}</dt>
+                <dd>{record.method}</dd>
+                <dt className="text-[var(--text-secondary)]">{RECORD_LABELS.provider}</dt>
+                <dd>{record.provider}</dd>
+                <dt className="text-[var(--text-secondary)]">{RECORD_LABELS.date}</dt>
+                <dd>{record.verified_at}</dd>
+              </dl>
             </li>
           ))}
         </ul>
-        <p className="text-xs text-[var(--text-secondary)]">{RETENTION_NOTE}</p>
       </div>
 
       <details data-section="technical" className={CARD}>
@@ -156,8 +168,18 @@ function IdentityView({ identity, tokens }: { identity: MergedIdentity; tokens: 
               <p className="text-sm font-medium">
                 {token.name} <span className="text-[var(--text-secondary)]">({STATUS_TEXT[token.status]})</span>
               </p>
-              <code className={CHIP}>{token.audience}</code>
-              {token.status !== "not_loaded" && <ChipList items={token.scope ?? []} />}
+              <div>
+                <span className={LABEL}>{AUD_LABEL}</span>
+                <code className={`${CHIP} mt-1`}>{token.audience}</code>
+              </div>
+              {token.status !== "not_loaded" && (
+                <div>
+                  <span className={LABEL}>{SCOPE_LABEL}</span>
+                  <div className="mt-1">
+                    <ChipList items={token.scope ?? []} />
+                  </div>
+                </div>
+              )}
               {token.status !== "not_loaded" && (
                 <p className="text-[var(--text-secondary)]">
                   {token.status === "expired" ? EXPIRED_LABEL : `expires in ${token.expires_in_s} s`}
@@ -168,10 +190,7 @@ function IdentityView({ identity, tokens }: { identity: MergedIdentity; tokens: 
         </ul>
       </details>
 
-      <div data-section="captions" className="space-y-1 text-xs text-[var(--text-secondary)]">
-        <p>{CAPTION_INFORMATIONAL}</p>
-        <p>{CAPTION_CACHED}</p>
-      </div>
+      <DecodedTokensSection />
     </div>
   );
 }
@@ -199,9 +218,6 @@ export function IdentityPanelContent(props: { state: InspectorState; onRetry: ()
       <div className="space-y-4">
         <div data-state="nothing_loaded" className={CARD}>
           <p className="text-sm">{NOTHING_LOADED_TEXT}</p>
-        </div>
-        <div data-section="captions" className="space-y-1 text-xs text-[var(--text-secondary)]">
-          <p>{CAPTION_INFORMATIONAL}</p>
         </div>
       </div>
     );

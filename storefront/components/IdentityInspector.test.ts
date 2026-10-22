@@ -10,6 +10,7 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IdentityPanelContent, type InspectorState } from "./IdentityPanelContent.tsx";
+import { DecodedTokensView } from "./DecodedTokensSection.tsx";
 import type { AudienceView } from "@/lib/auth/identityProjection";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -72,9 +73,11 @@ test("merged view: four claim rows with icon plus Held / Not held text, no per-a
   assert.doesNotMatch(html, /eligib|highest|current\b/i);
 });
 
-test("raw last_attempt enum strings appear nowhere in the rendered output, including details sections", () => {
+test("raw last_attempt enum strings never appear in the plain-language section or any data row (collapsed Decoded Tokens holds none)", () => {
   const tokenWithAttempt: AudienceView = { ...TOKENS[0], osa: { ...OSA, last_attempt: { threshold: "16plus", outcome: "inconclusive" } } };
   for (const html of [render(LOADED), render({ kind: "loaded", identity: IDENTITY, tokens: [tokenWithAttempt, TOKENS[1]] })]) {
+    const withoutDecodedSection = html.replace(/<details data-section="decoded-tokens"[\s\S]*?<\/details>/, "");
+    assert.doesNotMatch(withoutDecodedSection, /not_of_age|inconclusive/);
     assert.doesNotMatch(html, /not_of_age|inconclusive/);
   }
 });
@@ -115,15 +118,48 @@ test("expired identity shows 'expired' freshness, not an entitlement statement",
   assert.doesNotMatch(html, /unverified|ineligible/i);
 });
 
-test("exact captions and retention line visible with the records (outside any details)", () => {
+test("removed blurbs: no retention line, no bottom caption; freshness line and null text kept", () => {
   const html = render(LOADED);
-  assert.ok(html.includes("This panel is informational. Each page decides access from its own token. It shows only your own details and is not shared."));
-  const retention =
-    "Shown from your own session. We keep only the result, the method you chose, the provider and the date; the provider destroys the documents or images you submitted (s 63F(3)(a)).";
-  assert.ok(html.includes(retention));
-  const outsideDetails = html.replace(/<details[\s\S]*?<\/details>/g, "");
-  assert.ok(outsideDetails.includes(retention));
-  assert.match(html, /method you chose: selfie/);
+  assert.doesNotMatch(html, /Shown from your own session|63F|This panel is informational|not your current status|Informational only/);
+  assert.ok(html.includes("Cached, as of last refresh"));
+});
+
+test("verification records: labels in order, readable level, no numeric age, no ranking wording", () => {
+  const html = render(LOADED);
+  const record = html.match(/<li data-record[\s\S]*?<\/li>/);
+  assert.ok(record);
+  const labels = [...record[0].matchAll(/>(Age Level:|Method:|Provider:|Date:)</g)].map((m) => m[1]);
+  assert.deepEqual(labels, ["Age Level:", "Method:", "Provider:", "Date:"]);
+  assert.match(record[0], /16\+ estimated/);
+  assert.match(record[0], /selfie/);
+  assert.doesNotMatch(record[0], /16plus_estimated|method you chose|best|preferred|strongest/i);
+});
+
+test("claim icons: Held is green, Not held is a yellow ring, both with text so colour is not the only signal", () => {
+  const html = render(LOADED);
+  const held = html.match(/<li data-claim="16plus_estimated"[\s\S]*?<\/li>/);
+  const notHeld = html.match(/<li data-claim="16plus_verified"[\s\S]*?<\/li>/);
+  assert.ok(held && notHeld);
+  assert.match(held[0], /var\(--status-held\)/);
+  assert.match(held[0], />Held</);
+  assert.match(notHeld[0], /var\(--status-not-held\)/);
+  assert.match(notHeld[0], />Not held</);
+  assert.match(notHeld[0], /<circle/);
+  assert.doesNotMatch(notHeld[0], /<path|<line|polygon|triangle|!/);
+  assert.doesNotMatch(html, /text-red|bg-red|#d81d1d/);
+});
+
+test("token details: aud block then one grouped scope list under a single 'scope' label; expired is worded", () => {
+  const expiredToken: AudienceView = { ...TOKENS[0], status: "expired", expires_in_s: 0, scope: ["a:one", "b:two"] };
+  const html = render({ kind: "loaded", identity: IDENTITY, tokens: [expiredToken, TOKENS[1]] });
+  const community = html.match(/<li data-token="community"[\s\S]*?<\/li>/);
+  assert.ok(community);
+  assert.match(community[0], />aud</);
+  assert.match(community[0], /api\.kitsunekollective\.demo\/community-lounge/);
+  assert.equal((community[0].match(/>scope</g) ?? []).length, 1);
+  assert.ok(community[0].indexOf(">aud<") < community[0].indexOf(">scope<"));
+  assert.match(community[0], /a:one[\s\S]*b:two/);
+  assert.match(community[0], /expired/);
 });
 
 test("no links, buttons or calls to action into an inquiry in loaded content", () => {
@@ -158,4 +194,90 @@ test("display data never feeds a gate: no gate module imports the projection or 
   for (const file of gates) {
     assert.doesNotMatch(read(file), /identityProjection|identityLabels/, file);
   }
+});
+
+const NOTE_DECODED =
+  "These are the decoded contents of your own session tokens. Values inside them are technical labels used by this site to route you to the right page. They are not statements about you, and they do not decide what you can see.";
+const NOTE_ATTEMPT =
+  "A label such as 'not_of_age' only means an age check was not confirmed at the time. It says nothing about who you are or how old you are.";
+const CAVEAT =
+  "Decoded for display only. The signature is not checked here, so treat these values as what the token says, not as proof.";
+
+const DECODED_COMMUNITY = {
+  name: "community" as const,
+  audience: "https://api.kitsunekollective.demo/community-lounge",
+  status: "present" as const,
+  payload: { sub: "auth0|abc", "https://claims.kitsunekollective.demo/osa/last_attempt": { threshold: "16plus", outcome: "not_of_age" } },
+};
+const DECODED_VAULT = {
+  name: "vault" as const,
+  audience: "https://api.kitsunekollective.demo/vault",
+  status: "expired" as const,
+  payload: { sub: "auth0|abc" },
+};
+
+function decodedView(props: Partial<Parameters<typeof DecodedTokensView>[0]> = {}): string {
+  return renderToStaticMarkup(
+    createElement(DecodedTokensView, {
+      expanded: false,
+      loading: false,
+      error: false,
+      tokens: null,
+      onToggle: () => {},
+      onCopy: () => {},
+      ...props,
+    }),
+  ).replace(/&#x27;/g, "'");
+}
+
+test("Decoded Tokens is collapsed by default, named correctly, with the compliance note and no credential caption or token copy", () => {
+  const html = decodedView();
+  assert.match(html, /Decoded Tokens/);
+  assert.doesNotMatch(html, /Raw Tokens|bearer|Do not share/);
+  assert.match(html, /<details data-section="decoded-tokens"(?![^>]*\sopen)/);
+  assert.ok(html.includes(NOTE_DECODED));
+  assert.ok(html.includes("Cached token, as of last refresh"));
+  assert.doesNotMatch(html, /data-decoded-token|<pre/);
+});
+
+test("expanded: caveat once, decoded JSON as plain text, second note only for a token with last_attempt and directly after its block", () => {
+  const html = decodedView({ expanded: true, tokens: [DECODED_COMMUNITY, DECODED_VAULT] });
+  assert.equal(html.split(CAVEAT).length - 1, 1);
+  assert.match(html, /<pre data-decoded-token="community"/);
+  assert.match(html, /<pre data-decoded-token="vault"/);
+  assert.match(html, /&quot;sub&quot;: &quot;auth0\|abc&quot;/);
+  assert.doesNotMatch(html, /&quot;header&quot;|&quot;alg&quot;/);
+  assert.equal(html.split(NOTE_ATTEMPT).length - 1, 1);
+  const community = html.match(/<div data-token-block="community"[^>]*>[\s\S]*?<\/pre>(<p[^>]*data-note="last-attempt"[^>]*>[^<]*<\/p>)?/);
+  assert.ok(community);
+  assert.ok(community[1], "second note directly after the community block");
+  assert.match(html, /vault[\s\S]*expired/);
+});
+
+test("no emphasis or warning styling on the decoded block; Copy decoded JSON present, no token Copy button", () => {
+  const html = decodedView({ expanded: true, tokens: [DECODED_COMMUNITY, DECODED_VAULT] });
+  const blocks = [...html.matchAll(/<pre[^>]*>/g)].map((m) => m[0]);
+  for (const tag of blocks) {
+    assert.doesNotMatch(tag, /text-red|bg-red|amber|yellow|font-bold|font-semibold|status-/);
+  }
+  assert.doesNotMatch(html, /<mark|<strong|<b>|<em>/);
+  assert.equal((html.match(/>Copy decoded JSON</g) ?? []).length, 2);
+  assert.equal((html.match(/>Copy</g) ?? []).length, 0);
+  assert.doesNotMatch(html, /href=|\/auth\/login|verify now|get verified/i);
+});
+
+test("no second note when no token carries last_attempt", () => {
+  const html = decodedView({ expanded: true, tokens: [DECODED_VAULT] });
+  assert.equal(html.includes(NOTE_ATTEMPT), false);
+});
+
+test("Decoded Tokens client behaviour: fetch only on click, cleared on collapse, no storage or HTML injection", () => {
+  const src = read("components/DecodedTokensSection.tsx");
+  assert.match(src, /fetch\("\/api\/identity\/tokens"/);
+  assert.equal(/useEffect/.test(src), false);
+  assert.match(src, /setTokens\(null\)/);
+  assert.doesNotMatch(src, /dangerouslySetInnerHTML|localStorage|sessionStorage|document\.cookie/);
+  assert.doesNotMatch(read("components/IdentityInspector.tsx"), /api\/identity\/tokens/);
+  assert.match(src, /JSON\.stringify\(/);
+  assert.doesNotMatch(src, /header:|\.header/);
 });

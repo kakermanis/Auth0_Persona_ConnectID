@@ -21,6 +21,7 @@ import {
   OSA_VERIFICATION_CLAIM,
   type DecodedAccessTokenClaims,
 } from "@/lib/auth/osaClaims";
+import { pickBestCandidate, type CachedToken } from "@/lib/auth/tokenSelection";
 import { LEVEL_NAMES, isLevelName, type LevelName } from "@/lib/auth/verificationConfig";
 
 export type AudienceName = "community" | "vault";
@@ -58,17 +59,13 @@ export interface AudienceView {
   osa?: OsaProjection;
 }
 
-/** One cached token for an audience (session.accessTokens[] or tokenSet). */
-export interface CachedToken {
-  token: string;
-  expiresAt: number;
-}
-
 /**
  * One audience's input: its fixed identity plus EVERY cached candidate for
  * it. The SDK can hold several entries per audience, so the projection
  * picks one deterministically (never first-match).
  */
+export type { CachedToken };
+
 export interface AudienceInput {
   name: AudienceName;
   audience: string;
@@ -78,24 +75,6 @@ export interface AudienceInput {
 const MAX_STRING = 200;
 const MAX_LIST = 10;
 const MAX_RECORDS = 10;
-
-function decodePayload(token: string): DecodedAccessTokenClaims | null {
-  const parts = token.split(".");
-  if (parts.length !== 3) {
-    return null;
-  }
-  try {
-    const base64url = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const json = Buffer.from(base64url, "base64").toString("utf8");
-    const parsed = JSON.parse(json);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      return parsed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 function asObject(value: unknown): Record<string, unknown> | null {
   if (typeof value === "object" && value !== null && !Array.isArray(value)) {
@@ -189,55 +168,13 @@ function projectOsa(payload: DecodedAccessTokenClaims): OsaProjection {
   };
 }
 
-function finiteNumber(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  return null;
-}
-
-interface DecodedCandidate {
-  payload: DecodedAccessTokenClaims;
-  /** null when the token's iat is missing or not a finite number. */
-  iat: number | null;
-  exp: number;
-  expiresAt: number;
-}
-
-function decodeCandidate(candidate: CachedToken): DecodedCandidate | null {
-  const payload = decodePayload(candidate.token);
-  if (payload === null) {
-    return null;
-  }
-  const iat = finiteNumber(payload.iat);
-  const exp = finiteNumber(payload.exp);
-  if (exp === null) {
-    return null;
-  }
-  return { payload, iat, exp, expiresAt: candidate.expiresAt };
-}
-
-/** Greatest expiresAt wins; ties break on the greater decoded iat. */
-function isBetter(candidate: DecodedCandidate, best: DecodedCandidate): boolean {
-  if (candidate.expiresAt !== best.expiresAt) {
-    return candidate.expiresAt > best.expiresAt;
-  }
-  return (candidate.iat ?? 0) > (best.iat ?? 0);
-}
-
 export function projectAudience(input: AudienceInput, nowSeconds: number): AudienceView {
   const notLoaded: AudienceView = {
     name: input.name,
     audience: input.audience,
     status: "not_loaded",
   };
-  let best: DecodedCandidate | null = null;
-  for (const candidate of input.candidates) {
-    const decoded = decodeCandidate(candidate);
-    if (decoded !== null && (best === null || isBetter(decoded, best))) {
-      best = decoded;
-    }
-  }
+  const best = pickBestCandidate(input.candidates);
   if (best === null) {
     // No candidates, or only malformed/opaque ones: nothing displayable.
     return notLoaded;

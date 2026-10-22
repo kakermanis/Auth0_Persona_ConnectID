@@ -70,3 +70,21 @@ function statSyncExists(p: string): boolean {
     return false;
   }
 }
+
+test("no gate or guard module imports the Decoded Tokens route or selector, and the tokens route makes no authorization decision", () => {
+  const gates = [
+    "lib/auth/session.ts",
+    "lib/auth/gatedPage.ts",
+    "lib/auth/gatedRefresh.ts",
+    "proxy.ts",
+    "app/community/page.tsx",
+    "app/vault/page.tsx",
+    "components/GatedAreaPage.tsx",
+  ];
+  for (const file of gates) {
+    const src = readFileSync(path.join(root, file), "utf8");
+    assert.doesNotMatch(src, /api\/identity\/tokens|identityProjection/, file);
+  }
+  const route = readFileSync(path.join(root, "app", "api", "identity", "tokens", "route.ts"), "utf8");
+  assert.doesNotMatch(route, /identityProjection|hasLevelClaim|resolveVerification|getAccessToken\(/);
+});
