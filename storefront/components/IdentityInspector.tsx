@@ -11,25 +11,8 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeftIcon, ShieldIcon } from "./icons";
-import { FRESHNESS_LINE } from "@/lib/auth/identityLabels";
 import { IdentityPanelContent, type InspectorState } from "./IdentityPanelContent";
-import type { AudienceView, MergedIdentity } from "@/lib/auth/identityProjection";
-
-async function loadIdentity(): Promise<InspectorState> {
-  try {
-    const response = await fetch("/api/identity", { cache: "no-store" });
-    if (response.status === 401) {
-      return { kind: "signed_out" };
-    }
-    if (!response.ok) {
-      return { kind: "error" };
-    }
-    const body = (await response.json()) as { identity: MergedIdentity | null; tokens: AudienceView[] };
-    return { kind: "loaded", identity: body.identity, tokens: body.tokens };
-  } catch {
-    return { kind: "error" };
-  }
-}
+import { loadIdentity } from "@/lib/auth/identityClient";
 
 export function IdentityInspector() {
   const [isOpen, setIsOpen] = useState(false);
@@ -82,10 +65,7 @@ export function IdentityInspector() {
       >
         <div className="p-6 space-y-6">
           <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-lg font-semibold">Identity Inspector</h2>
-              <p className="text-xs text-[var(--text-secondary)] mt-1">{FRESHNESS_LINE}</p>
-            </div>
+            <h2 className="text-lg font-semibold">Identity Inspector</h2>
             <button
               onClick={() => setIsOpen(false)}
               aria-label="Close inspector"

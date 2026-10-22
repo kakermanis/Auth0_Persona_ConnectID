@@ -11,7 +11,17 @@
 export const NOTHING_LOADED_TEXT =
   "Nothing loaded yet. Details appear here after you visit an area that uses them.";
 export const FRESHNESS_LINE = "Cached, as of last refresh";
-export const TECHNICAL_DETAILS_LABEL = "Technical details";
+export const CLAIMS_LABEL = "Claims";
+export const VERIFICATION_RECORDS_LABEL = "Verification Records";
+export const NO_RECORDS_TEXT = "No records";
+export const RECORD_LABELS = {
+  level: "Level:",
+  method: "Method:",
+  provider: "Provider:",
+  types: "Verification type:",
+  date: "Date:",
+  inquiry: "Inquiry ID:",
+} as const;
 export const TOKEN_DETAILS_LABEL = "Token details";
 export const EXPIRED_LABEL = "expired";
 
@@ -26,29 +36,6 @@ export function lastAttemptRowLabel(source: unknown): string {
 }
 export const LAST_ATTEMPT_NOTE =
   "Used only to route you back to the right page. It does not decide access.";
-
-export const RECORD_LABELS = {
-  level: "Age Level:",
-  method: "Method:",
-  provider: "Provider:",
-  date: "Date:",
-} as const;
-
-/** Readable yes/no level for a verification record; never a numeric age or band. */
-export function describeRecordLevel(level: unknown): string {
-  switch (level) {
-    case "16plus_estimated":
-      return "16+ estimated";
-    case "16plus_verified":
-      return "16+ verified";
-    case "18plus_estimated":
-      return "18+ estimated";
-    case "18plus_verified":
-      return "18+ verified";
-    default:
-      return "unrecognised level";
-  }
-}
 
 export const AUD_LABEL = "aud";
 export const SCOPE_LABEL = "scope";
@@ -83,7 +70,7 @@ export function describeClaimHeld(held: boolean): string {
 export const DECODED_TOKENS_LABEL = "Decoded Tokens";
 export const DECODED_HEADER_LINE = "Cached token, as of last refresh";
 export const DECODED_NOTE =
-  "These are the decoded contents of your own session tokens. Values inside them are technical labels used by this site to route you to the right page. They are not statements about you, and they do not decide what you can see.";
+  "These are the decoded contents of your session tokens. Values inside them are used by this site to provide appropriate access.";
 export const DECODED_NOTE_LAST_ATTEMPT =
   "A label such as 'not_of_age' only means an age check was not confirmed at the time. It says nothing about who you are or how old you are.";
 export const DECODED_CAVEAT =

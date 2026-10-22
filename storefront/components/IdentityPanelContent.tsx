@@ -8,7 +8,7 @@
  * text (never colour alone), with a neutral outline mark for Not held.
  * All user-facing strings live in lib/auth/identityLabels.ts.
  */
-import type { AudienceView, MergedIdentity } from "@/lib/auth/identityProjection";
+import type { AudienceView, MergedIdentity, VerificationRecord } from "@/lib/auth/identityProjection";
 import { LEVEL_NAMES } from "@/lib/auth/verificationConfig";
 import {
   AUD_LABEL,
@@ -18,12 +18,13 @@ import {
   NOTHING_LOADED_TEXT,
   RECORD_LABELS,
   SCOPE_LABEL,
-  TECHNICAL_DETAILS_LABEL,
+  CLAIMS_LABEL,
+  NO_RECORDS_TEXT,
+  VERIFICATION_RECORDS_LABEL,
   TOKEN_DETAILS_LABEL,
   describeAttemptedThreshold,
   describeClaimHeld,
   describeLastAttemptOutcome,
-  describeRecordLevel,
   lastAttemptRowLabel,
 } from "@/lib/auth/identityLabels";
 import { DecodedTokensSection } from "@/components/DecodedTokensSection";
@@ -33,7 +34,7 @@ export type InspectorState =
   | { kind: "signed_out" }
   | { kind: "loading" }
   | { kind: "error" }
-  | { kind: "loaded"; identity: MergedIdentity | null; tokens: AudienceView[] };
+  | { kind: "loaded"; identity: MergedIdentity | null; verifications: VerificationRecord[]; tokens: AudienceView[] };
 
 const CARD = "bg-[var(--bg-primary)] rounded border border-[var(--border-color)] p-4 space-y-3";
 const LABEL = "text-xs font-medium text-[var(--text-secondary)] uppercase";
@@ -81,84 +82,102 @@ function ClaimRow(props: { level: (typeof LEVEL_NAMES)[number]; held: boolean })
   );
 }
 
-function IdentityView({ identity, tokens }: { identity: MergedIdentity; tokens: AudienceView[] }) {
-  const osa = identity.osa;
+function ClaimsSection({ identity }: { identity: MergedIdentity | null }) {
+  const osa = identity?.osa;
   return (
-    <div className="space-y-4">
-      <div className={CARD}>
-        <div className="flex items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold">Claims</h3>
-          <span data-field="expiry" className="text-xs text-[var(--text-secondary)]">
-            {expiryText(identity)}
-          </span>
-        </div>
-        <p className="text-xs text-[var(--text-secondary)]">{FRESHNESS_LINE}</p>
-        <ul data-list="claims" className="space-y-2">
-          {LEVEL_NAMES.map((level) => (
-            <ClaimRow key={level} level={level} held={osa.claims[level]} />
-          ))}
-        </ul>
-      </div>
-
-      {osa.last_attempt !== null && (
-        <div data-section="last-attempt" className={CARD}>
-          <h3 className={LABEL}>{lastAttemptRowLabel(identity.source)}</h3>
-          <p className="text-sm">{describeLastAttemptOutcome(osa.last_attempt.outcome)}</p>
-          <p className="text-xs">{describeAttemptedThreshold(osa.last_attempt.threshold)}</p>
-          <p className="text-xs text-[var(--text-secondary)]">{LAST_ATTEMPT_NOTE}</p>
-        </div>
-      )}
-
-      <div data-section="verification" className={CARD}>
-        <h3 className="text-sm font-semibold">Verification records</h3>
-        {osa.verification.length === 0 && (
-          <p className="text-sm text-[var(--text-secondary)] italic">none</p>
+    <details data-section="claims" className={CARD} open>
+      <summary className="cursor-pointer text-sm font-semibold">{CLAIMS_LABEL}</summary>
+      <div className="mt-3 space-y-3">
+        {identity === null || osa === undefined ? (
+          <p data-state="nothing_loaded" className="text-sm">
+            {NOTHING_LOADED_TEXT}
+          </p>
+        ) : (
+          <>
+            <p data-field="expiry" className="text-xs text-[var(--text-secondary)]">
+              {expiryText(identity)}
+            </p>
+            <p className="text-xs text-[var(--text-secondary)]">{FRESHNESS_LINE}</p>
+            <ul data-list="claims" className="space-y-2">
+              {LEVEL_NAMES.map((level) => (
+                <ClaimRow key={level} level={level} held={osa.claims[level]} />
+              ))}
+            </ul>
+            {osa.last_attempt !== null && (
+              <div data-section="last-attempt" className="space-y-1">
+                <h4 className={LABEL}>{lastAttemptRowLabel(identity.source)}</h4>
+                <p className="text-sm">{describeLastAttemptOutcome(osa.last_attempt.outcome)}</p>
+                <p className="text-xs">{describeAttemptedThreshold(osa.last_attempt.threshold)}</p>
+                <p className="text-xs text-[var(--text-secondary)]">{LAST_ATTEMPT_NOTE}</p>
+              </div>
+            )}
+          </>
         )}
+      </div>
+    </details>
+  );
+}
+
+/** One consistent order: verified_at, oldest first; never by level or method. */
+function sortByVerifiedAt(records: VerificationRecord[]): VerificationRecord[] {
+  return [...records].sort((a, b) => Date.parse(a.verified_at) - Date.parse(b.verified_at));
+}
+
+/** Long values (inquiry id, verification type) truncate on one line; the title carries the full value. */
+function RecordLine(props: { label: string; value: string }) {
+  return (
+    <>
+      <dt className="text-[var(--text-secondary)]">{props.label}</dt>
+      <dd className="min-w-0 truncate" title={props.value}>
+        {props.value}
+      </dd>
+    </>
+  );
+}
+
+/** Values are shown exactly as stored, as plain escaped text. */
+function VerificationRecordsSection({ records }: { records: VerificationRecord[] }) {
+  return (
+    <details data-section="verification" className={CARD} open>
+      <summary className="cursor-pointer text-sm font-semibold">{VERIFICATION_RECORDS_LABEL}</summary>
+      <div className="mt-3 space-y-3">
+        {records.length === 0 && <p className="text-sm">{NO_RECORDS_TEXT}</p>}
         <ul className="space-y-2">
-          {osa.verification.map((record) => (
+          {sortByVerifiedAt(records).map((record) => (
             <li
               key={`${record.level}-${record.verified_at}`}
               data-record="true"
               className="rounded border border-[var(--border-color)] bg-[var(--bg-surface)] p-2 text-xs"
             >
-              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                <dt className="text-[var(--text-secondary)]">{RECORD_LABELS.level}</dt>
-                <dd>{describeRecordLevel(record.level)}</dd>
-                <dt className="text-[var(--text-secondary)]">{RECORD_LABELS.method}</dt>
-                <dd>{record.method}</dd>
-                <dt className="text-[var(--text-secondary)]">{RECORD_LABELS.provider}</dt>
-                <dd>{record.provider}</dd>
-                <dt className="text-[var(--text-secondary)]">{RECORD_LABELS.date}</dt>
-                <dd>{record.verified_at}</dd>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+                <RecordLine label={RECORD_LABELS.level} value={record.level} />
+                <RecordLine label={RECORD_LABELS.method} value={record.method} />
+                <RecordLine label={RECORD_LABELS.provider} value={record.provider} />
+                {record.verification_types.length > 0 && (
+                  <RecordLine label={RECORD_LABELS.types} value={record.verification_types.join(", ")} />
+                )}
+                <RecordLine label={RECORD_LABELS.date} value={record.verified_at} />
+                {record.inquiry_id !== undefined && (
+                  <RecordLine label={RECORD_LABELS.inquiry} value={record.inquiry_id} />
+                )}
               </dl>
             </li>
           ))}
         </ul>
       </div>
+    </details>
+  );
+}
 
-      <details data-section="technical" className={CARD}>
-        <summary className="cursor-pointer text-sm font-semibold">{TECHNICAL_DETAILS_LABEL}</summary>
-        <dl className="mt-3 space-y-3">
-          <div>
-            <dt className={LABEL}>acr</dt>
-            <dd className="mt-1">
-              <ChipList items={osa.acr === null ? [] : [osa.acr]} />
-            </dd>
-          </div>
-          <div>
-            <dt className={LABEL}>amr</dt>
-            <dd className="mt-1">
-              <ChipList items={osa.amr} />
-            </dd>
-          </div>
-          <div>
-            <dt className={LABEL}>ivm</dt>
-            <dd className="mt-1">
-              <ChipList items={osa.ivm} />
-            </dd>
-          </div>
-        </dl>
-      </details>
+function LoadedView(props: { identity: MergedIdentity | null; verifications: VerificationRecord[]; tokens: AudienceView[] }) {
+  const { identity } = props;
+  // Defence in depth: the boundary already guarantees arrays, but a render must never throw.
+  const verifications = Array.isArray(props.verifications) ? props.verifications : [];
+  const tokens = Array.isArray(props.tokens) ? props.tokens : [];
+  return (
+    <div className="space-y-4">
+      <ClaimsSection identity={identity} />
+      <VerificationRecordsSection records={verifications} />
 
       <details data-section="tokens" className={CARD}>
         <summary className="cursor-pointer text-sm font-semibold">{TOKEN_DETAILS_LABEL}</summary>
@@ -213,14 +232,5 @@ export function IdentityPanelContent(props: { state: InspectorState; onRetry: ()
       </div>
     );
   }
-  if (state.identity === null) {
-    return (
-      <div className="space-y-4">
-        <div data-state="nothing_loaded" className={CARD}>
-          <p className="text-sm">{NOTHING_LOADED_TEXT}</p>
-        </div>
-      </div>
-    );
-  }
-  return <IdentityView identity={state.identity} tokens={state.tokens} />;
+  return <LoadedView identity={state.identity} verifications={state.verifications} tokens={state.tokens} />;
 }

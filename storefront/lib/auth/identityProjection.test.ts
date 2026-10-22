@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { projectAudience, projectIdentity, type AudienceInput } from "./identityProjection.ts";
+import { projectAudience, projectIdentity, projectVerifications, type AudienceInput } from "./identityProjection.ts";
 import {
   describeAttemptedThreshold,
   describeClaimHeld,
@@ -60,9 +60,7 @@ test("projection exposes only allowlisted fields and drops everything else", () 
   assert.equal(view.status, "present");
   assert.deepEqual(view.scope, ["read:community_lounge", "status:community_lounge"]);
   assert.equal(view.expires_in_s, 600);
-  assert.deepEqual(view.osa?.verification, [
-    { level: "16plus_estimated", method: "selfie", provider: "persona", verified_at: "2026-10-01T00:00:00Z" },
-  ]);
+  assert.deepEqual(Object.keys(view.osa ?? {}).sort(), ["claims", "last_attempt"]);
   assert.deepEqual(view.osa?.last_attempt, { threshold: "16plus", outcome: "inconclusive" });
 });
 
@@ -90,25 +88,79 @@ test("expired token reports expired with expires_in_s clamped at 0", () => {
   assert.equal(view.expires_in_s, 0);
 });
 
-test("guards: bad types, oversize strings, bad enums and bad dates are dropped, never passed through", () => {
+test("guards: bad enums are dropped, never passed through", () => {
   const payload = {
     iat: 1,
     exp: 5_000,
     scope: 5,
-    [`${NS}acr`]: "x".repeat(500),
-    [`${NS}amr`]: ["ok", 7, "y".repeat(500)],
-    [`${NS}verification`]: [
-      { level: "99plus", method: "m", provider: "p", verified_at: "2026-01-01" },
-      { level: "16plus_verified", method: "m", provider: "p", verified_at: "not a date" },
-    ],
     [`${NS}last_attempt`]: { threshold: "21plus", outcome: "not_of_age" },
   };
   const view = projectAudience(input({ token: jwt(payload), expiresAt: 5_000 }), NOW);
-  assert.equal(view.osa?.acr, null);
-  assert.deepEqual(view.osa?.amr, ["ok"]);
-  assert.deepEqual(view.osa?.verification, []);
   assert.equal(view.osa?.last_attempt, null);
   assert.deepEqual(view.scope, []);
+});
+
+test("old removed claims (acr, amr, ivm, verification) still present in a live token are ignored", () => {
+  const view = projectAudience(input({ token: jwt(FULL), expiresAt: 1_600 }), NOW);
+  const text = JSON.stringify(view);
+  for (const gone of ["urn:x:acr", "facliv", "acr", "amr", "ivm", "verification", "persona"]) {
+    assert.equal(text.includes(gone), false, gone);
+  }
+});
+
+const GOOD_RECORD = {
+  level: "16plus_verified",
+  method: "connectid",
+  provider: "persona",
+  verification_types: ["verification/connect-id"],
+  verified_at: "2026-10-01T00:00:00Z",
+  inquiry_id: "inq_ABC123",
+};
+
+test("projectVerifications keeps exactly the six keys and drops template_id and anything else", () => {
+  const out = projectVerifications([{ ...GOOD_RECORD, template_id: "itmpl_x", last_attempt: {}, sub: "auth0|x" }]);
+  assert.deepEqual(out, [GOOD_RECORD]);
+  assert.equal(JSON.stringify(out).includes("itmpl_x"), false);
+});
+
+test("projectVerifications guards: each invalid twin drops the item or field, valid twin passes", () => {
+  const dropped = [
+    { ...GOOD_RECORD, level: "99plus_verified" },
+    { ...GOOD_RECORD, method: "x".repeat(40) },
+    { ...GOOD_RECORD, method: "telepathy" },
+    { ...GOOD_RECORD, provider: "evil" },
+    { ...GOOD_RECORD, verified_at: "2026-10-01" },
+    { ...GOOD_RECORD, verified_at: "not a date" },
+    "junk",
+  ];
+  for (const bad of dropped) {
+    assert.deepEqual(projectVerifications([bad]), [], JSON.stringify(bad));
+  }
+  assert.deepEqual(projectVerifications([{ ...GOOD_RECORD, method: "selfie" }]).length, 1);
+  const noInquiry = projectVerifications([{ ...GOOD_RECORD, inquiry_id: "bad id" }]);
+  assert.equal(noInquiry.length, 1);
+  assert.equal("inquiry_id" in noInquiry[0], false);
+  const types = projectVerifications([
+    { ...GOOD_RECORD, verification_types: ["verification/selfie", "BAD TYPE", "verification/" + "x".repeat(80), 5] },
+  ]);
+  assert.deepEqual(types[0].verification_types, ["verification/selfie"]);
+  const tooMany = projectVerifications([
+    { ...GOOD_RECORD, verification_types: Array.from({ length: 9 }, (_, i) => `verification/t${i}`) },
+  ]);
+  assert.equal(tooMany[0].verification_types.length, 5);
+});
+
+test("old four-key records still project: verification_types empty, inquiry_id omitted", () => {
+  const old = { level: "16plus_verified", method: "connectid", provider: "persona", verified_at: "2026-10-01T00:00:00Z" };
+  const out = projectVerifications([old]);
+  assert.deepEqual(out, [{ ...old, verification_types: [] }]);
+});
+
+test("projectVerifications caps at 8 and returns [] for absent or non-array input", () => {
+  assert.equal(projectVerifications(Array.from({ length: 30 }, () => GOOD_RECORD)).length, 8);
+  for (const absent of [undefined, null, "x", 5, {}, []]) {
+    assert.deepEqual(projectVerifications(absent), []);
+  }
 });
 
 test("candidate selection: newer expiresAt wins over an older unverified entry", () => {
@@ -172,8 +224,8 @@ test("merge: greatest iat wins, and a stale community token does not outvote a f
 });
 
 test("merge: the winner's osa block is taken whole, never a union or field mix", () => {
-  const stale = tokenWith(100, 2_000, { "18plus_verified": true }, { [`${NS}acr`]: "urn:stale", [`${NS}amr`]: ["stale"] });
-  const fresh = tokenWith(500, 2_000, { "16plus_estimated": true }, { [`${NS}acr`]: "urn:fresh", [`${NS}amr`]: [] });
+  const stale = tokenWith(100, 2_000, { "18plus_verified": true }, { [`${NS}last_attempt`]: { threshold: "18plus", outcome: "inconclusive" } });
+  const fresh = tokenWith(500, 2_000, { "16plus_estimated": true }, { [`${NS}last_attempt`]: undefined });
   const body = projectIdentity([input(stale), vaultInput(fresh)], NOW);
   assert.deepEqual(body.identity?.osa.claims, {
     "16plus_estimated": true,
@@ -181,8 +233,7 @@ test("merge: the winner's osa block is taken whole, never a union or field mix",
     "18plus_estimated": false,
     "18plus_verified": false,
   });
-  assert.equal(body.identity?.osa.acr, "urn:fresh");
-  assert.deepEqual(body.identity?.osa.amr, []);
+  assert.equal(body.identity?.osa.last_attempt, null);
 });
 
 test("merge ties: present beats expired, then community beats vault", () => {

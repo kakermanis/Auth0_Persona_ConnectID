@@ -13,6 +13,7 @@
  * lib/auth/identityLabels.ts. Display only, never a gate.
  */
 import { useState } from "react";
+import { loadDecodedTokens } from "@/lib/auth/identityClient";
 import {
   COPY_DECODED_LABEL,
   DECODED_CAVEAT,
@@ -110,19 +111,6 @@ export function DecodedTokensView(props: DecodedTokensViewProps) {
       </div>
     </details>
   );
-}
-
-async function loadDecodedTokens(): Promise<DecodedTokenEntry[] | null> {
-  try {
-    const response = await fetch("/api/identity/tokens", { cache: "no-store" });
-    if (!response.ok) {
-      return null;
-    }
-    const body = (await response.json()) as { tokens: DecodedTokenEntry[] };
-    return body.tokens;
-  } catch {
-    return null;
-  }
 }
 
 export function DecodedTokensSection() {

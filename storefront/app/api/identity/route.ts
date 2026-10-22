@@ -9,7 +9,7 @@
  * Same behaviour in every deployment (no NODE_ENV branch).
  */
 import { NextResponse } from "next/server";
-import { readCachedAudienceTokens } from "@/lib/auth/session";
+import { readCachedAudienceTokens, readCachedOsaRecord } from "@/lib/auth/session";
 import { projectIdentity, type AudienceInput } from "@/lib/auth/identityProjection";
 import { listInspectedAudiences } from "@/lib/auth/identityAudiences";
 
@@ -34,8 +34,9 @@ export async function GET() {
       }
       return { name: entry.name, audience: entry.audience, candidates };
     });
-    const body = projectIdentity(inputs, Math.floor(Date.now() / 1000));
-    console.log(`[debug] api/identity: 200 statuses=${body.tokens.map((a) => a.status).join(",")} identity=${body.identity !== null}`);
+    const osaRecord = await readCachedOsaRecord();
+    const body = projectIdentity(inputs, Math.floor(Date.now() / 1000), osaRecord);
+    console.log(`[debug] api/identity: 200 statuses=${body.tokens.map((a) => a.status).join(",")} identity=${body.identity !== null} verifications=${body.verifications.length}`);
     return NextResponse.json(body, { status: 200, headers: HEADERS });
   } catch (error) {
     console.log(`[debug] api/identity: 500 error=${error instanceof Error ? error.name : "unknown"}`);

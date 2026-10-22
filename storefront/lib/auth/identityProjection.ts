@@ -13,26 +13,18 @@
  * because the result is display only and never a gate input.
  */
 import {
-  OSA_ACR_CLAIM,
-  OSA_AMR_CLAIM,
   OSA_CLAIMS_CLAIM,
-  OSA_IVM_CLAIM,
   OSA_LAST_ATTEMPT_CLAIM,
-  OSA_VERIFICATION_CLAIM,
   type DecodedAccessTokenClaims,
 } from "@/lib/auth/osaClaims";
+import { sanitizeOsaRecords, type OsaRecord } from "@/lib/auth/osaRecord";
 import { pickBestCandidate, type CachedToken } from "@/lib/auth/tokenSelection";
-import { LEVEL_NAMES, isLevelName, type LevelName } from "@/lib/auth/verificationConfig";
+import { LEVEL_NAMES, type LevelName } from "@/lib/auth/verificationConfig";
 
 export type AudienceName = "community" | "vault";
 export type AudienceStatus = "present" | "expired" | "not_loaded";
 
-export interface VerificationRecord {
-  level: LevelName;
-  method: string;
-  provider: string;
-  verified_at: string;
-}
+export type VerificationRecord = OsaRecord;
 
 export interface LastAttempt {
   threshold: "16plus" | "18plus";
@@ -41,10 +33,6 @@ export interface LastAttempt {
 
 export interface OsaProjection {
   claims: Record<LevelName, boolean>;
-  acr: string | null;
-  amr: string[];
-  ivm: string[];
-  verification: VerificationRecord[];
   last_attempt: LastAttempt | null;
 }
 
@@ -74,7 +62,6 @@ export interface AudienceInput {
 
 const MAX_STRING = 200;
 const MAX_LIST = 10;
-const MAX_RECORDS = 10;
 
 function asObject(value: unknown): Record<string, unknown> | null {
   if (typeof value === "object" && value !== null && !Array.isArray(value)) {
@@ -104,14 +91,6 @@ function stringList(value: unknown): string[] {
   return out;
 }
 
-function validDateString(value: unknown): string | null {
-  const text = boundedString(value);
-  if (text === null || Number.isNaN(Date.parse(text))) {
-    return null;
-  }
-  return text;
-}
-
 function projectClaims(value: unknown): Record<LevelName, boolean> {
   const source = asObject(value);
   const claims = {} as Record<LevelName, boolean>;
@@ -121,25 +100,14 @@ function projectClaims(value: unknown): Record<LevelName, boolean> {
   return claims;
 }
 
-function projectVerification(value: unknown): VerificationRecord[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  const records: VerificationRecord[] = [];
-  for (const item of value.slice(0, MAX_RECORDS)) {
-    const record = asObject(item);
-    if (record === null) {
-      continue;
-    }
-    const { level } = record;
-    const method = boundedString(record.method);
-    const provider = boundedString(record.provider);
-    const verifiedAt = validDateString(record.verified_at);
-    if (isLevelName(level) && method !== null && provider !== null && verifiedAt !== null) {
-      records.push({ level, method, provider, verified_at: verifiedAt });
-    }
-  }
-  return records;
+/**
+ * Records from session.user['.../osa/record'] (display only, never a gate
+ * input). The guards live in one home, lib/auth/osaRecord.ts (max 8 items,
+ * six keys, each field checked; a failing item is omitted); absent or
+ * malformed input gives [].
+ */
+export function projectVerifications(value: unknown): VerificationRecord[] {
+  return sanitizeOsaRecords(value) ?? [];
 }
 
 function projectLastAttempt(value: unknown): LastAttempt | null {
@@ -160,10 +128,6 @@ function projectLastAttempt(value: unknown): LastAttempt | null {
 function projectOsa(payload: DecodedAccessTokenClaims): OsaProjection {
   return {
     claims: projectClaims(payload[OSA_CLAIMS_CLAIM]),
-    acr: boundedString(payload[OSA_ACR_CLAIM]),
-    amr: stringList(payload[OSA_AMR_CLAIM]),
-    ivm: stringList(payload[OSA_IVM_CLAIM]),
-    verification: projectVerification(payload[OSA_VERIFICATION_CLAIM]),
     last_attempt: projectLastAttempt(payload[OSA_LAST_ATTEMPT_CLAIM]),
   };
 }
@@ -261,7 +225,12 @@ function mergeIdentity(tokens: AudienceView[], nowSeconds: number): MergedIdenti
 export function projectIdentity(
   inputs: AudienceInput[],
   nowSeconds: number,
-): { identity: MergedIdentity | null; tokens: AudienceView[] } {
+  osaRecord: unknown = undefined,
+): { identity: MergedIdentity | null; verifications: VerificationRecord[]; tokens: AudienceView[] } {
   const tokens = inputs.map((input) => projectAudience(input, nowSeconds));
-  return { identity: mergeIdentity(tokens, nowSeconds), tokens };
+  return {
+    identity: mergeIdentity(tokens, nowSeconds),
+    verifications: projectVerifications(osaRecord),
+    tokens,
+  };
 }

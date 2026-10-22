@@ -88,3 +88,39 @@ test("no gate or guard module imports the Decoded Tokens route or selector, and 
   const route = readFileSync(path.join(root, "app", "api", "identity", "tokens", "route.ts"), "utf8");
   assert.doesNotMatch(route, /identityProjection|hasLevelClaim|resolveVerification|getAccessToken\(/);
 });
+
+test("no gate or guard module reads osa/record or calls the records reader", () => {
+  const gates = [
+    "lib/auth/gatedPage.ts",
+    "lib/auth/gatedRefresh.ts",
+    "lib/auth/osaClaims.ts",
+    "proxy.ts",
+    "app/community/page.tsx",
+    "app/vault/page.tsx",
+    "components/GatedAreaPage.tsx",
+  ];
+  for (const file of gates) {
+    assert.doesNotMatch(readFileSync(path.join(root, file), "utf8"), /osa\/record|OSA_RECORD_CLAIM|readCachedOsaRecord|osaRecord/, file);
+  }
+  const session = readFileSync(path.join(root, "lib", "auth", "session.ts"), "utf8");
+  const guard = session.slice(session.indexOf("export async function resolveVerification"));
+  assert.doesNotMatch(guard.slice(0, guard.indexOf("export class UnauthenticatedError")), /osa\/record|OSA_RECORD_CLAIM|readCachedOsaRecord/);
+});
+
+test("no gate, guard or API module imports the identity labels module; no gate or guard calls the records reader", () => {
+  const nonDisplay = [
+    "lib/auth/session.ts",
+    "lib/auth/gatedPage.ts",
+    "lib/auth/gatedRefresh.ts",
+    "lib/auth/osaClaims.ts",
+    "proxy.ts",
+    "app/community/page.tsx",
+    "app/vault/page.tsx",
+    "components/GatedAreaPage.tsx",
+    "app/api/identity/route.ts",
+    "app/api/identity/tokens/route.ts",
+  ];
+  for (const file of nonDisplay) {
+    assert.doesNotMatch(readFileSync(path.join(root, file), "utf8"), /identityLabels/, file);
+  }
+});

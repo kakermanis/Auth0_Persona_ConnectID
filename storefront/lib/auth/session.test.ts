@@ -11,8 +11,9 @@
  */
 import { test, mock, before, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { OSA_CLAIMS_CLAIM, OSA_LAST_ATTEMPT_CLAIM, OSA_ACR_CLAIM, OSA_AMR_CLAIM, OSA_IVM_CLAIM } from "./osaClaims.ts";
+import { OSA_CLAIMS_CLAIM, OSA_LAST_ATTEMPT_CLAIM } from "./osaClaims.ts";
 
+const OSA_NS = "https://claims.kitsunekollective.demo/osa/";
 const COMMUNITY_AUD = "https://api.kitsunekollective.demo/community-lounge";
 const VAULT_AUD = "https://api.kitsunekollective.demo/vault";
 const COMMUNITY_SCOPE = "openid profile email offline_access status:community_lounge read:community_lounge write:community_lounge";
@@ -208,9 +209,9 @@ test("no consumer-side hierarchy: higher boolean alone does not satisfy; provena
     token: communityToken(ALL_FALSE, {
       acr: "urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated",
       amr: ["facliv"],
-      [OSA_ACR_CLAIM]: "urn:kitsunekollective:au:osa:2021:part9:18plus:verified",
-      [OSA_AMR_CLAIM]: ["facliv"],
-      [OSA_IVM_CLAIM]: ["phy"],
+      [`${OSA_NS}acr`]: "urn:kitsunekollective:au:osa:2021:part9:18plus:verified",
+      [`${OSA_NS}amr`]: ["facliv"],
+      [`${OSA_NS}ivm`]: ["phy"],
     }),
   });
   assert.deepEqual(await guard("16plus"), UNVERIFIED);
@@ -219,7 +220,7 @@ test("no consumer-side hierarchy: higher boolean alone does not satisfy; provena
 test("method claims never change the result for identical osa/claims", async () => {
   const claims = CLOSURE["16plus_verified"];
   const results = [];
-  for (const m of [{ [OSA_AMR_CLAIM]: ["facliv"] }, { [OSA_IVM_CLAIM]: ["connectid"] }, { [OSA_IVM_CLAIM]: ["phy"] }, {}]) {
+  for (const m of [{ [`${OSA_NS}amr`]: ["facliv"] }, { [`${OSA_NS}ivm`]: ["connectid"] }, { [`${OSA_NS}ivm`]: ["phy"] }, {}]) {
     mockGetAccessToken = async () => ({ token: communityToken(claims, m) });
     results.push(await guard("16plus"));
   }

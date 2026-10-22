@@ -24,11 +24,7 @@ import type { LevelName, Threshold } from "@/lib/auth/verificationConfig";
 
 /** Namespaced OSA claim names, per slice2a-design-note.md Decision 1. */
 const NS = "https://claims.kitsunekollective.demo/osa/";
-export const OSA_ACR_CLAIM = `${NS}acr`;
-export const OSA_AMR_CLAIM = `${NS}amr`;
-export const OSA_IVM_CLAIM = `${NS}ivm`;
 export const OSA_CLAIMS_CLAIM = `${NS}claims`;
-export const OSA_VERIFICATION_CLAIM = `${NS}verification`;
 export const OSA_LAST_ATTEMPT_CLAIM = `${NS}last_attempt`;
 
 /** A decoded access-token payload; unknown fields are ignored. */

@@ -13,6 +13,7 @@ const savedNodeEnv = process.env.NODE_ENV;
 type Cached = Map<string, { token: string; expiresAt: number }[]> | null;
 let cached: Cached = null;
 let readThrows = false;
+let osaRecord: unknown = undefined;
 let getAccessTokenCalls = 0;
 
 function jwt(payload: object): string {
@@ -28,7 +29,6 @@ const GOOD = jwt({
   sub: "auth0|secret-sub",
   email: "a@b.c",
   [`${NS}claims`]: { "16plus_estimated": true },
-  [`${NS}verification`]: [{ level: "16plus_estimated", method: "selfie", provider: "persona", verified_at: "2026-10-01", inquiry_id: "inq_s" }],
 });
 
 before(() => {
@@ -40,6 +40,7 @@ before(() => {
         }
         return cached;
       },
+      readCachedOsaRecord: async () => osaRecord,
       getAccessToken: async () => {
         getAccessTokenCalls += 1;
       },
@@ -50,6 +51,7 @@ before(() => {
 beforeEach(() => {
   cached = new Map([[COMMUNITY, [{ token: GOOD, expiresAt: 9_999_999_999 }]]]);
   readThrows = false;
+  osaRecord = [{ level: "16plus_verified", method: "connectid", provider: "persona", verification_types: ["verification/connect-id"], verified_at: "2026-10-01T00:00:00Z", inquiry_id: "inq_s", template_id: "itmpl_s" }];
   getAccessTokenCalls = 0;
   env.VAULT_MIN_LEVEL = "18plus_estimated";
 });
@@ -90,9 +92,11 @@ test("200 merged shape: identity plus tokens in order; vault not_loaded; no toke
   assert.deepEqual(body.tokens.map((a: { name: string }) => a.name), ["community", "vault"]);
   assert.equal(body.tokens[0].status, "present");
   assert.deepEqual(body.tokens[1], { name: "vault", audience: VAULT, status: "not_loaded" });
-  for (const forbidden of ["SIGNATURE", "secret-sub", "a@b.c", "inq_s", "eyJ"]) {
-    assert.equal(text.includes(forbidden), false, forbidden);
+  const withoutVerifications = JSON.stringify({ identity: body.identity, tokens: body.tokens });
+  for (const forbidden of ["SIGNATURE", "secret-sub", "a@b.c", "inq_s", "eyJ", "itmpl_s"]) {
+    assert.equal(withoutVerifications.includes(forbidden), false, forbidden);
   }
+  assert.equal(text.includes("itmpl_s"), false);
 });
 
 test("never calls getAccessToken (cached-only)", async () => {
@@ -133,4 +137,33 @@ test("works under NODE_ENV=production (no environment branch)", async () => {
   env.NODE_ENV = "production";
   const res = await call();
   assert.equal(res.status, 200);
+});
+
+test("verifications come from the session record, four keys only; [] when absent; tokens may be empty", async () => {
+  let body = await (await call()).json();
+  assert.deepEqual(body.verifications, [
+    { level: "16plus_verified", method: "connectid", provider: "persona", verification_types: ["verification/connect-id"], verified_at: "2026-10-01T00:00:00Z", inquiry_id: "inq_s" },
+  ]);
+  assert.equal(JSON.stringify(body.tokens).includes("inq_s"), false);
+  assert.equal(JSON.stringify(body.identity).includes("inq_s"), false);
+  assert.equal(JSON.stringify(body).includes("itmpl_s"), false);
+  osaRecord = undefined;
+  cached = new Map();
+  body = await (await call()).json();
+  assert.deepEqual(body.verifications, []);
+  assert.equal(body.identity, null);
+});
+
+test("osa block from the access token carries only claims and last_attempt", async () => {
+  const body = await (await call()).json();
+  assert.deepEqual(Object.keys(body.identity.osa).sort(), ["claims", "last_attempt"]);
+});
+
+test("inquiry_id and verification_types never reach the logs", async () => {
+  const spy = mock.method(console, "log", () => {});
+  await call();
+  const logged = JSON.stringify(spy.mock.calls.map((c) => c.arguments));
+  spy.mock.restore();
+  assert.equal(logged.includes("inq_s"), false);
+  assert.equal(logged.includes("verification/"), false);
 });

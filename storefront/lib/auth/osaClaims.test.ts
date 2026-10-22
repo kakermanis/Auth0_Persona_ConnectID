@@ -11,14 +11,11 @@ import assert from "node:assert/strict";
 import {
   hasLevelClaim,
   readLastAttemptOutcome,
-  OSA_ACR_CLAIM,
-  OSA_AMR_CLAIM,
-  OSA_IVM_CLAIM,
   OSA_CLAIMS_CLAIM,
   OSA_LAST_ATTEMPT_CLAIM,
-  OSA_VERIFICATION_CLAIM,
 } from "./osaClaims.ts";
 
+const OSA_NS = "https://claims.kitsunekollective.demo/osa/";
 const ALL_FALSE = { "16plus_estimated": false, "16plus_verified": false, "18plus_estimated": false, "18plus_verified": false };
 // Payloads as minted (closure applied by the Action), per Decision 1 table.
 const CLOSURE = {
@@ -72,10 +69,10 @@ test("literal acr/amr, provenance, method and last_attempt claims never satisfy 
   const payload = {
     acr: "urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated",
     amr: ["facliv"],
-    [OSA_ACR_CLAIM]: "urn:kitsunekollective:au:osa:2021:part9:18plus:verified",
-    [OSA_AMR_CLAIM]: ["facliv"],
-    [OSA_IVM_CLAIM]: ["phy"],
-    [OSA_VERIFICATION_CLAIM]: [{ level: "18plus_verified", method: "connectid" }],
+    [`${OSA_NS}acr`]: "urn:kitsunekollective:au:osa:2021:part9:18plus:verified",
+    [`${OSA_NS}amr`]: ["facliv"],
+    [`${OSA_NS}ivm`]: ["phy"],
+    [`${OSA_NS}verification`]: [{ level: "18plus_verified", method: "connectid" }],
     [OSA_LAST_ATTEMPT_CLAIM]: { threshold: "16plus", outcome: "inconclusive" },
     [OSA_CLAIMS_CLAIM]: ALL_FALSE,
   };

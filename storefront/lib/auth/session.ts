@@ -29,6 +29,7 @@ import {
   type DecodedAccessTokenClaims,
   type LastAttemptOutcome,
 } from "@/lib/auth/osaClaims";
+import { OSA_RECORD_CLAIM } from "@/lib/auth/osaRecord";
 import { tokenOptionsFor } from "@/lib/auth/gatedRefresh";
 import { resolveGateConfig, type Threshold } from "@/lib/auth/verificationConfig";
 
@@ -104,6 +105,24 @@ export async function readCachedAudienceTokens(
   }
   console.log(`[debug] readCachedAudienceTokens: audiences with cached tokens=${byAudience.size}`);
   return byAudience;
+}
+
+/**
+ * CACHED-ONLY read of the verification records the Action put on the ID
+ * token and the beforeSessionSaved hook kept in session.user, for the
+ * Identity Inspector. Uses auth0.getSession() only (no network, never
+ * getAccessToken). Returns the raw value for the pure projection to guard,
+ * or undefined when there is no session or no record. Display only: this
+ * is NOT a gate input and no guard may call it.
+ */
+export async function readCachedOsaRecord(): Promise<unknown> {
+  const session = await auth0.getSession();
+  if (!session) {
+    return undefined;
+  }
+  const record = session.user[OSA_RECORD_CLAIM];
+  console.log(`[debug] readCachedOsaRecord: present=${record !== undefined}`);
+  return record;
 }
 
 /**
