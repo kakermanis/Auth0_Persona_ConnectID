@@ -16,14 +16,17 @@
  * (docs/slice2a-design-note.md Decision 2; solutionArchitecture.md
  * Principles 8, 9).
  *
+ * The beforeSessionSaved hook is a thin wrapper over lib/auth/osaRecord.ts (pure, tested).
+ *
  * This file itself imports Next.js-specific APIs (via the SDK), so it is
  * deliberately OUTSIDE storefront/lib/store/ — see
  * docs/solutionArchitecture.md Principle 1. Only lib/auth/session.ts should
  * import this module; lib/store/* must never import it directly.
  */
 
-import { Auth0Client } from "@auth0/nextjs-auth0/server";
+import { Auth0Client, filterDefaultIdTokenClaims } from "@auth0/nextjs-auth0/server";
 import { LOGIN_AUTHORIZATION_PARAMETERS } from "@/lib/auth/loginParams";
+import { applyOsaRecord } from "@/lib/auth/osaRecord";
 
 export const auth0 = new Auth0Client({
   domain: process.env.AUTH0_DOMAIN!,
@@ -32,4 +35,7 @@ export const auth0 = new Auth0Client({
   secret: process.env.AUTH0_SECRET!,
   appBaseUrl: process.env.APP_BASE_URL!,
   authorizationParameters: LOGIN_AUTHORIZATION_PARAMETERS,
+  // Replaces the SDK's default ID-token filtering: default claims plus ONLY the bounded osa/record display claim,
+  // kept when the incoming ID token (null on some refreshes) lacks it (docs/slice2a-design-note.md Decision 8).
+  beforeSessionSaved: async (session, idToken) => applyOsaRecord(session, idToken, filterDefaultIdTokenClaims),
 });
