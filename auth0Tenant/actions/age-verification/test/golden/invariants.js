@@ -149,19 +149,35 @@ function violations(c, raw, event, reads = []) {
   const denies = ops('access.deny');
   if (denies.length && !(isCont && !k)) bad('I13', 'deny outside /continue unknown audience');
   if (isCont && !k && (!denies.length || raw.fetches.length || claims.length)) bad('I13', '/continue unknown audience must deny with no fetch and no claims');
-  // I14: the ID token carries exactly one claim, osa/record: at most 20 items of exactly {level, method, provider, verified_at},
-  // built from the written value (continue) or the stored value, absent when there are no records, never on the access token.
+  // I14: the ID token carries exactly one claim, osa/record: at most 8 items of exactly six keys
+  // {level, method, provider, verification_types, verified_at, inquiry_id} (inquiry_id omitted when it fails its guard),
+  // every field guarded, built from the written value (continue) or the stored value, absent when there are no
+  // records, never on the access token. This oracle re-derives the guards independently of the Action.
   const idClaims = ops('idToken.setCustomClaim');
-  const recordsOf = (osa) => (osa && Array.isArray(osa.verifications) ? osa.verifications : [])
-    .filter((r) => r && typeof r === 'object' && CLOSURE[r.level] && [r.provider, r.method, r.verified_at].every((x) => typeof x === 'string'))
-    .slice(0, 20).map((r) => ({ level: r.level, method: r.method, provider: r.provider, verified_at: r.verified_at }));
+  const METHODS = ['selfie', 'connectid', 'government_id'];
+  const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+  const okType = (t) => typeof t === 'string' && t.length <= 64 && /^verification\/[a-z0-9-]+$/.test(t);
+  const okInquiry = (i) => typeof i === 'string' && i.length <= 64 && /^inq_[A-Za-z0-9]+$/.test(i);
+  const recordOf = (r) => {
+    if (!r || typeof r !== 'object' || !CLOSURE[r.level]) return null;
+    if (typeof r.method !== 'string' || r.method.length > 32 || !METHODS.includes(r.method)) return null;
+    if (r.provider !== 'persona') return null;
+    if (typeof r.verified_at !== 'string' || r.verified_at.length > 40 || !ISO.test(r.verified_at) || Number.isNaN(Date.parse(r.verified_at))) return null;
+    const out = { level: r.level, method: r.method, provider: r.provider, verification_types: (Array.isArray(r.verification_types) ? r.verification_types : []).filter(okType).slice(0, 5), verified_at: r.verified_at };
+    if (okInquiry(r.inquiry_id)) out.inquiry_id = r.inquiry_id;
+    return out;
+  };
+  const recordsOf = (osa) => (osa && Array.isArray(osa.verifications) ? osa.verifications : []).map(recordOf).filter(Boolean).slice(0, 8);
   if (raw.calls.some((x) => x.op.startsWith('idToken.') && x.op !== 'idToken.setCustomClaim')) bad('I14', 'idToken touched other than setCustomClaim');
   if (idClaims.length > 1) bad('I14', 'ID token claim set more than once');
   for (const ic of idClaims) {
     const val = unwrap(ic.args[1]);
     if (ic.args[0] !== NS + 'record') bad('I14', 'ID token claim ' + ic.args[0]);
-    if (!Array.isArray(val) || val.length === 0 || val.length > 20) bad('I14', 'record array size');
-    else for (const item of val) if (Object.keys(item).sort().join() !== 'level,method,provider,verified_at') bad('I14', 'record keys ' + Object.keys(item));
+    if (!Array.isArray(val) || val.length === 0 || val.length > 8) bad('I14', 'record array size');
+    else for (const item of val) {
+      const keys = Object.keys(item).sort().join();
+      if (keys !== 'inquiry_id,level,method,provider,verification_types,verified_at' && keys !== 'level,method,provider,verification_types,verified_at') bad('I14', 'record keys ' + keys);
+    }
     if (JSON.stringify(val) !== JSON.stringify(recordsOf(finalOsa))) bad('I14', 'record is not built from the written/stored value');
   }
   const minted = claims.length > 0 && !(c.api || []).includes('setClaimThrows');

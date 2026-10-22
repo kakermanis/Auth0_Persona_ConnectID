@@ -378,21 +378,25 @@ test('continue debug: lines carry no field value, user id, API key, PII sentinel
   assert.ok(!/SYNTHETICUSER|sk_test|SENTINEL|sentinel|tenant\.example|itmpl_/.test(text));
 });
 
-// ---- the ID-token display record (osa/record): at most 20 items, exactly four keys each, ID token only
-const FOUR = ['level', 'method', 'provider', 'verified_at'];
+// ---- the ID-token display record (osa/record): at most 8 items, exactly six keys, ID token only
+const SIX = ['inquiry_id', 'level', 'method', 'provider', 'verification_types', 'verified_at'];
 const AT = '2026-10-14T00:00:00.000Z';
-test('id token record: a verified holder gets exactly the four keys, on the ID token only, on refresh and interactive logins', async () => {
+const stored = (i, over = {}) => ({ level: '16plus_estimated', provider: 'persona', method: 'selfie', template_id: 'itmpl_x', inquiry_id: `inq_ABC${i}`, verification_types: ['verification/selfie'], verified_at: AT, ...over });
+const asRecord = (r) => ({ level: r.level, method: r.method, provider: r.provider, verification_types: r.verification_types, verified_at: r.verified_at, inquiry_id: r.inquiry_id });
+const run = (osaRaw, extra = {}) => runCase({ kind: 'execute', aud: 'C', protocol: 'oauth2-refresh-token', held: HELD.none, osaRaw: { verifications: osaRaw }, scopes: COMM, ...extra }, impl);
+
+test('id token record: a verified holder gets exactly the six keys, on the ID token only, on refresh and interactive logins', async () => {
   for (const protocol of ['oauth2-refresh-token', 'oidc-basic-profile']) {
-    const { raw } = await runCase({ kind: 'execute', aud: 'C', protocol, held: HELD.v16, scopes: COMM }, impl);
-    assert.deepEqual(idClaims(raw), [[RECORD, [{ level: '16plus_verified', method: 'connectid', provider: 'persona', verified_at: AT }]]]);
+    const { raw } = await run([stored(1, { level: '16plus_verified', method: 'connectid', verification_types: ['verification/digital-id-connect-id'] })], { protocol });
+    assert.deepEqual(idClaims(raw), [[RECORD, [{ level: '16plus_verified', method: 'connectid', provider: 'persona', verification_types: ['verification/digital-id-connect-id'], verified_at: AT, inquiry_id: 'inq_ABC1' }]]]);
+    assert.deepEqual(Object.keys(idRecord(raw)[0]).sort(), SIX);
     assert.ok(!(RECORD in claimsOf(raw)));
   }
 });
-test('id token record: one item per stored record, in stored order, nothing else from the stored record', async () => {
-  const { raw } = await runCase({ kind: 'execute', aud: 'V', protocol: 'oauth2-refresh-token', held: { v: ['16plus_verified', '18plus_estimated'] }, scopes: VAULT }, impl);
-  assert.deepEqual(idRecord(raw).map((r) => r.level), ['16plus_verified', '18plus_estimated']);
-  for (const item of idRecord(raw)) assert.deepEqual(Object.keys(item).sort(), FOUR);
-  assert.ok(!/inquiry_id|template_id|verification_types|last_attempt|outcome|threshold|reference/.test(JSON.stringify(idClaims(raw))));
+test('id token record: one item per stored record in stored order; template_id, attempts, outcome and threshold never appear', async () => {
+  const { raw } = await run([stored(1), stored(2, { level: '18plus_estimated' })], { aud: 'V', scopes: VAULT, osaRaw: { verifications: [stored(1), stored(2, { level: '18plus_estimated' })], last_attempts: { '16plus': { outcome: 'not_of_age', inquiry_id: 'inq_SECRET', template_id: 'itmpl_x', attempted_at: 'n' } } } });
+  assert.deepEqual(idRecord(raw).map((r) => r.level), ['16plus_estimated', '18plus_estimated']);
+  assert.ok(!/template_id|itmpl_|last_attempt|outcome|threshold|not_of_age|inq_SECRET|attempted_at|reference/.test(JSON.stringify(idClaims(raw))));
 });
 test('id token record: absent (not set at all) when there are no records, even with a recorded attempt', async () => {
   for (const held of [HELD.none, { v: [], att: { '16plus': 'not_of_age' } }]) for (const protocol of ['oauth2-refresh-token', 'oidc-basic-profile']) {
@@ -405,16 +409,48 @@ test('id token record: a plain audience-less login sets it from the stored value
   assert.equal(idRecord(raw).length, 1);
   assert.equal(raw.calls.some((c) => c.op === 'accessToken.setCustomClaim'), false);
 });
-test('id token record: capped at 20 items and items with a bad level or a non-string field are dropped', async () => {
-  const rec = (i) => ({ level: '16plus_estimated', provider: 'persona', method: 'selfie', template_id: 't', inquiry_id: 'i' + i, verification_types: [], verified_at: AT });
-  const many = await runCase({ kind: 'execute', aud: 'C', protocol: 'oauth2-refresh-token', held: HELD.none, osaRaw: { verifications: Array.from({ length: 25 }, (_, i) => rec(i)) }, scopes: COMM }, impl);
-  assert.equal(idRecord(many.raw).length, 20);
-  const bad = await runCase({ kind: 'execute', aud: 'C', protocol: 'oauth2-refresh-token', held: HELD.none, osaRaw: { verifications: [null, { level: 'bogus' }, { ...rec(1), provider: 5 }, { ...rec(2), method: undefined }, rec(3)] }, scopes: COMM }, impl);
-  assert.deepEqual(idRecord(bad.raw), [{ level: '16plus_estimated', method: 'selfie', provider: 'persona', verified_at: AT }]);
+test('id token record: capped at 8 items; items that fail a guard do not use up a slot', async () => {
+  const many = await run(Array.from({ length: 12 }, (_, i) => stored(i)));
+  assert.equal(idRecord(many.raw).length, 8);
+  const mixed = await run([null, stored(1, { level: 'bogus' }), ...Array.from({ length: 9 }, (_, i) => stored(i))]);
+  assert.equal(idRecord(mixed.raw).length, 8);
+});
+test('id token record guard: level must be one of the four names or the item is dropped', async () => {
+  const { raw } = await run([stored(1, { level: '21plus_verified' }), stored(2, { level: undefined }), stored(3)]);
+  assert.deepEqual(idRecord(raw).map((r) => r.inquiry_id), ['inq_ABC3']);
+});
+test('id token record guard: method and provider come from closed sets, otherwise the item is dropped', async () => {
+  const { raw } = await run([stored(1, { method: 'face' }), stored(2, { method: 5 }), stored(3, { method: 'x'.repeat(40) }), stored(4, { provider: 'okta' }), stored(5, { provider: 5 }), stored(6, { method: 'government_id', level: '18plus_verified' }), stored(7, { method: 'connectid' })]);
+  assert.deepEqual(idRecord(raw).map((r) => r.inquiry_id), ['inq_ABC6', 'inq_ABC7']);
+});
+test('id token record guard: verified_at must be an ISO-8601 date-time of at most 40 characters that parses, otherwise the item is dropped', async () => {
+  const bad = ['not a date', null, 5, '2026-10-14', '2026-13-45T00:00:00.000Z', AT + 'x'.repeat(40)];
+  const { raw } = await run([...bad.map((v, i) => stored(i, { verified_at: v })), stored(9), stored(8, { verified_at: '2026-10-14T01:02:03+10:00' })]);
+  assert.deepEqual(idRecord(raw).map((r) => r.inquiry_id), ['inq_ABC9', 'inq_ABC8']);
+});
+test('id token record guard: a bad inquiry_id is omitted and the item is kept', async () => {
+  const { raw } = await run([stored(1, { inquiry_id: 'inq_a_b' }), stored(2, { inquiry_id: 'abc' }), stored(3, { inquiry_id: 5 }), stored(4, { inquiry_id: 'inq_' }), stored(5, { inquiry_id: 'inq_' + 'a'.repeat(61) }), stored(6, { inquiry_id: undefined }), stored(7, { inquiry_id: 'inq_' + 'a'.repeat(60) })]);
+  const out = idRecord(raw);
+  assert.equal(out.length, 7);
+  assert.deepEqual(out.map((r) => 'inquiry_id' in r), [false, false, false, false, false, false, true]);
+  for (const r of out.slice(0, 6)) assert.deepEqual(Object.keys(r).sort(), SIX.filter((k) => k !== 'inquiry_id'));
+});
+test('id token record guard: verification_types keeps at most 5 entries of verification/<slug> up to 64 characters; others are dropped and the array may be empty', async () => {
+  const { raw } = await run([
+    stored(1, { verification_types: ['verification/selfie', 'phone', 5, null, 'verification/UPPER', 'verification/' + 'a'.repeat(60), 'verification/a b'] }),
+    stored(2, { verification_types: ['verification/a', 'verification/b', 'verification/c', 'verification/d', 'verification/e', 'verification/f', 'verification/g'] }),
+    stored(3, { verification_types: 'verification/selfie' }),
+    stored(4, { verification_types: undefined }),
+    stored(5, { verification_types: ['nope'] }),
+  ]);
+  const out = idRecord(raw);
+  assert.deepEqual(out[0].verification_types, ['verification/selfie']);
+  assert.deepEqual(out[1].verification_types, ['verification/a', 'verification/b', 'verification/c', 'verification/d', 'verification/e']);
+  assert.deepEqual(out.slice(2).map((r) => r.verification_types), [[], [], []]);
 });
 test('id token record: /continue builds it from the value just written, not the pre-write snapshot', async () => {
   const { raw } = await runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: HELD.none, scopes: COMM, fetch: { body: { vs: [['selfie']] } } }, impl);
-  assert.deepEqual(idRecord(raw), [{ level: '16plus_estimated', method: 'selfie', provider: 'persona', verified_at: '2026-10-14T01:02:03.000Z' }]);
+  assert.deepEqual(idRecord(raw), [{ level: '16plus_estimated', method: 'selfie', provider: 'persona', verification_types: ['verification/selfie'], verified_at: '2026-10-14T01:02:03.000Z', inquiry_id: 'inq_SYNTH1' }]);
 });
 test('id token record: /continue failure paths still set it from the stored value, and a failed attempt adds nothing', async () => {
   const stored = await runCase({ kind: 'continue', aud: 'V', protocol: 'oidc-basic-profile', metadata: {}, held: HELD.e18, scopes: VAULT }, impl);

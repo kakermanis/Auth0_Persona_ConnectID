@@ -11,7 +11,7 @@ const CREATED_ID = 'inq_CREATED1';
 
 const rec = (level, at = '2026-10-14T00:00:00.000Z') => ({
   level, provider: 'persona', method: level.endsWith('estimated') ? 'selfie' : 'connectid',
-  template_id: 'itmpl_x', inquiry_id: 'inq_' + level, verification_types: ['x'], verified_at: at,
+  template_id: 'itmpl_x', inquiry_id: 'inq_' + level.replace(/_/g, ''), verification_types: ['verification/' + (level.endsWith('estimated') ? 'selfie' : 'digital-id-connect-id')], verified_at: at,
 });
 const buildOsa = (h) => (h && h.v !== undefined ? { verifications: h.v.map((l) => rec(l)), last_attempts: h.att && Object.fromEntries(Object.entries(h.att).map(([k, o]) => [k, { outcome: o, inquiry_id: 'i', template_id: 't', attempted_at: 'n' }])) } : undefined);
 

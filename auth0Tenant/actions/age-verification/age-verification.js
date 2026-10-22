@@ -23,7 +23,8 @@ const ALL_GATED = new Set(Object.values(THRESHOLDS).flatMap((t) => t.gatedScopes
 const E16 = '16plus_estimated', V16 = '16plus_verified', E18 = '18plus_estimated', V18 = '18plus_verified';
 const CLOSURE = { [E16]: [E16], [V16]: [V16, E16], [E18]: [E18, E16], [V18]: [V18, V16, E18, E16] };
 const OUTCOMES = ['not_of_age', 'inconclusive'];
-const MAX_RECORDS = 20;
+const MAX_RECORDS = 8;
+const MAX_TYPES = 5;
 const RECORD_KEYS = ['level', 'provider', 'method', 'template_id', 'inquiry_id', 'verification_types', 'verified_at'];
 
 const isLevel = (v) => typeof v === 'string' && Object.hasOwn(CLOSURE, v);
@@ -57,16 +58,53 @@ function mintClaims(osa, ctx) {
   return out;
 }
 
-// ID-token display record (design note Decision 1): at most MAX_RECORDS items of exactly four keys, built from the
-// osa value passed in (the local variable the Action wrote, never event.user). Items with a bad level or a non-string
-// field are dropped. Never an inquiry id, template id, attempt, outcome or anything age-related.
-const recordOf = (r) => ({ level: r.level, method: r.method, provider: r.provider, verified_at: r.verified_at });
-const isDisplayable = (r) => r !== null && typeof r === 'object' && isLevel(r.level) && [r.method, r.provider, r.verified_at].every((v) => typeof v === 'string');
+// ID-token display record (design note Decision 1): at most MAX_RECORDS items of six keys {level, method, provider,
+// verification_types, verified_at, inquiry_id}, built from the osa value passed in (the local variable the Action
+// wrote, never event.user). Each field is guarded before it is emitted: an item failing the level, method, provider or
+// verified_at guard is dropped; a bad verification_types entry is dropped; a bad inquiry_id is omitted. Never a
+// template id, attempt, outcome, threshold or anything age-related.
+const METHODS = ['selfie', 'connectid', 'government_id'];
+const PROVIDERS = ['persona'];
+const TYPE_DISPLAY_RE = /^verification\/[a-z0-9-]+$/;
+const INQUIRY_DISPLAY_RE = /^inq_[A-Za-z0-9]+$/;
+const ISO_DATE_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+const isShortString = (v, max) => typeof v === 'string' && v.length <= max;
+const isDisplayType = (v) => isShortString(v, 64) && TYPE_DISPLAY_RE.test(v);
+const isDisplayInquiryId = (v) => isShortString(v, 64) && INQUIRY_DISPLAY_RE.test(v);
+const isDisplayDate = (v) => isShortString(v, 40) && ISO_DATE_TIME_RE.test(v) && !Number.isNaN(Date.parse(v));
+
+function displayRecord(r) {
+  if (r === null || typeof r !== 'object' || !isLevel(r.level)) {
+    return null;
+  }
+  if (!isShortString(r.method, 32) || !METHODS.includes(r.method)) {
+    return null;
+  }
+  if (!isShortString(r.provider, 32) || !PROVIDERS.includes(r.provider)) {
+    return null;
+  }
+  if (!isDisplayDate(r.verified_at)) {
+    return null;
+  }
+  const types = Array.isArray(r.verification_types) ? r.verification_types : [];
+  const out = {
+    level: r.level,
+    method: r.method,
+    provider: r.provider,
+    verification_types: types.filter(isDisplayType).slice(0, MAX_TYPES),
+    verified_at: r.verified_at,
+  };
+  if (isDisplayInquiryId(r.inquiry_id)) {
+    out.inquiry_id = r.inquiry_id;
+  }
+  return out;
+}
 
 function buildRecords(osa) {
   const stored = asObject(osa);
   const items = Array.isArray(stored.verifications) ? stored.verifications : [];
-  return items.filter(isDisplayable).slice(0, MAX_RECORDS).map(recordOf);
+  return items.map(displayRecord).filter(Boolean).slice(0, MAX_RECORDS);
 }
 
 // Only the claim is lost if the ID-token API is unavailable (it may not exist on a refresh exchange): never throws.

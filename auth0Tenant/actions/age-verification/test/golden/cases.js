@@ -68,12 +68,26 @@ for (const both of [['removeTargetThrows', 'removeScopeThrows'], ['removeTargetA
   for (const p of ['int', 'ref']) for (const a of ['C', 'V']) add(`api.both.${both.join('+')}.${p}.${a}`, { api: both, aud: a, held: HELD.none, protocol: PROTO[p], scopes: scopesFor(a, 'own') });
 add('api.removeTargetThrows+setClaimThrows', { api: ['removeTargetThrows', 'removeScopeThrows', 'setClaimThrows'], held: HELD.none, protocol: PROTO.ref, scopes: scopesFor('C', 'own') });
 
-// ---- ID-token display record (osa/record): cap, dropped items, failure of the claim only
-const validRec = (i) => ({ level: '16plus_estimated', provider: 'persona', method: 'selfie', template_id: 't', inquiry_id: 'i' + i, verification_types: ['x'], verified_at: '2026-10-14T00:00:00.000Z' });
+// ---- ID-token display record (osa/record): six keys, cap 8, per-field guards, failure of the claim only
+const validRec = (i) => ({ level: '16plus_estimated', provider: 'persona', method: 'selfie', template_id: 'itmpl_x', inquiry_id: 'inq_ABC' + i, verification_types: ['verification/selfie'], verified_at: '2026-10-14T00:00:00.000Z' });
+const idrec = (name, verifications, extra = {}) => {
+  for (const p of ['int', 'ref']) add(`idrec.${name}.${p}`, { protocol: PROTO[p], scopes: scopesFor('C', 'own'), osaRaw: { verifications }, ...extra });
+};
+idrec('valid', [validRec(1)]);
+idrec('cap9', Array.from({ length: 9 }, (_, i) => validRec(i)));
+idrec('cap25', Array.from({ length: 25 }, (_, i) => validRec(i)));
+idrec('junkItems', [null, 5, 'x', [], { level: 'bogus' }, { level: '16plus_estimated' }, validRec(4)]);
+idrec('levelBad', [{ ...validRec(1), level: '21plus_verified' }, validRec(2)]);
+idrec('methodUnknown', [{ ...validRec(1), method: 'face' }, { ...validRec(2), method: 5 }, { ...validRec(3), method: undefined }, validRec(4)]);
+idrec('methodAll', [{ ...validRec(1), method: 'connectid', level: '16plus_verified' }, { ...validRec(2), method: 'government_id', level: '18plus_verified' }]);
+idrec('providerUnknown', [{ ...validRec(1), provider: 'okta' }, { ...validRec(2), provider: 5 }, validRec(3)]);
+idrec('verifiedAtBad', [{ ...validRec(1), verified_at: 'not a date' }, { ...validRec(2), verified_at: null }, { ...validRec(3), verified_at: '2026-10-14' }, { ...validRec(4), verified_at: '2026-10-14T00:00:00.000Z' + 'x'.repeat(40) }, validRec(5)]);
+idrec('inquiryBad', [{ ...validRec(1), inquiry_id: 'inq_a_b' }, { ...validRec(2), inquiry_id: 'abc123' }, { ...validRec(3), inquiry_id: 5 }, { ...validRec(4), inquiry_id: 'inq_' }, { ...validRec(5), inquiry_id: 'inq_' + 'a'.repeat(61) }, { ...validRec(6), inquiry_id: undefined }]);
+idrec('inquiryLong64', [{ ...validRec(1), inquiry_id: 'inq_' + 'a'.repeat(60) }]);
+idrec('typesBad', [{ ...validRec(1), verification_types: ['verification/selfie', 'phone', 5, null, 'verification/UPPER', 'verification/' + 'a'.repeat(60)] }, { ...validRec(2), verification_types: 'verification/selfie' }, { ...validRec(3), verification_types: undefined }]);
+idrec('typesOver5', [{ ...validRec(1), verification_types: ['verification/a', 'verification/b', 'verification/c', 'verification/d', 'verification/e', 'verification/f', 'verification/g'] }]);
+idrec('extraKeys', [{ ...validRec(1), reference_id: 'auth0|x', birthdate: 'SENTINEL-BIRTHDATE-1971-02-03', outcome: 'not_of_age', threshold: '16plus' }], { osaRaw: { verifications: [{ ...validRec(1), reference_id: 'auth0|x', birthdate: 'SENTINEL-BIRTHDATE-1971-02-03', outcome: 'not_of_age', threshold: '16plus' }], last_attempts: { '16plus': { outcome: 'not_of_age', inquiry_id: 'inqSECRET', template_id: 'itmpl_x', attempted_at: 'n' } } } });
 for (const p of ['int', 'ref']) {
-  add(`idrec.cap25.${p}`, { protocol: PROTO[p], scopes: scopesFor('C', 'own'), osaRaw: { verifications: Array.from({ length: 25 }, (_, i) => validRec(i)) } });
-  add(`idrec.badItems.${p}`, { protocol: PROTO[p], scopes: scopesFor('C', 'own'), osaRaw: { verifications: [null, 5, { level: 'bogus' }, { level: '16plus_estimated' }, { ...validRec(1), provider: 5 }, { ...validRec(2), method: undefined }, { ...validRec(3), verified_at: null }, validRec(4)] } });
-  add(`idrec.extraKeys.${p}`, { protocol: PROTO[p], scopes: scopesFor('C', 'own'), osaRaw: { verifications: [{ ...validRec(1), reference_id: 'auth0|x', birthdate: 'SENTINEL-BIRTHDATE-1971-02-03' }], last_attempts: { '16plus': { outcome: 'not_of_age' } } } });
   for (const m of ['idTokenThrows', 'idTokenAbsent']) for (const h of ['none', 'e16', 'v18']) add(`idrec.${m}.${h}.${p}`, { api: [m], protocol: PROTO[p], held: HELD[h], scopes: scopesFor('C', 'own') });
 }
 // ---- /continue
