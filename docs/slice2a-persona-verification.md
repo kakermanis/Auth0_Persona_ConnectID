@@ -1,7 +1,7 @@
 # Slice 2a: Persona API Verification Review
 
 **Owner:** `persona-specialist`. **Scope:** Method-to-level mapping, validation rule field paths and the remaining open Persona verification items for Slice 2a, plus how to run the read-only inspection scripts in `scripts/persona-inspect/`. Persona API facts are in `docs/slice2a-persona-flow-confirmation.md`; decisions are in `docs/slice2a-design-note.md` (sections "Verification model, stored record, and token contract" and "Persona configuration: per age threshold, config-only extension", and "Open Questions / Risks").  
-**Status:** Selfie and ConnectID paths on the 16+ template observed in the Sandbox (documentation checked 2026-10-14, API version 2026-09-29). The 18+ template, a failing or under-age run and government ID are unobserved; see "Open items".
+**Status:** Selfie and ConnectID paths on the 16+ template observed in the Sandbox (documentation checked 2026-10-14, API version 2026-09-29). The 18+ ConnectID path is confirmed working live on the demo tenant (2026-10-22). The 18+ selfie path, a failing or under-age run and government ID are unobserved; see "Open items".
 
 ---
 
@@ -13,9 +13,9 @@ Two Persona templates, one per age threshold (`PERSONA_TEMPLATE_ID_16PLUS`, `PER
 
 | Verification type present in `included[]` | Level at the attempted threshold | Method recorded in `app_metadata.osa.verifications[]` (design note, section "Verification model, stored record, and token contract") |
 |---|---|---|
-| `verification/selfie` | `*_estimated` | method value `facial_liveness` |
+| `verification/selfie` | `*_estimated` | method value `selfie` |
 | `verification/digital-id-connect-id` | `*_verified` | method value `connectid` |
-| `verification/government-id` (observed; age check unconfigured) | yields no level until `id_age_comparison` is configured and an under-age run is seen to fail (see "Government-ID observation checklist"); then `*_verified` (provisional) | none yet; method value to be defined when observed (provisional) |
+| `verification/government-id` (observed; age check unconfigured) | yields no level until `id_age_comparison` is configured and an under-age run is seen to fail (see "Government-ID observation checklist"); then `*_verified` (provisional) | none yet; method value `government_id` (provisional) |
 
 Any other or unrecognised verification type has no observed age result and yields no level. Each verification is evaluated on its own: a level is yielded only on an affirmative age result in a documented, observed place, and if several qualify the `*_verified` one wins. A government-ID verification, alone or alongside a selfie, has no observed age result so contributes nothing (a selfie alongside it can still qualify on its own) (design note, sections "3. Persona configuration: per age threshold, config-only extension" and "Acceptance Criteria", criterion G). The method is a provenance log and never a gate input. Method and age outcome are separate reads: the verification type gives the method, the age outcome is read from the location named for that method below.
 
@@ -68,14 +68,15 @@ Settled by observation (16+ template):
 Still open, to verify after the build (all UNOBSERVED):
 
 - An 18+ selfie run, to confirm `selfie_age_threshold_comparison` reflects the 18 threshold.
-- An 18+ ConnectID run, to confirm `connect_id_over_18` is populated and `true`. An earlier 18+ ConnectID inquiry created before the field existed showed `connect_id_over_16` null and no `reference-id` because it was a direct test link, so it is not evidence.
 - A failing or under-age run, for each method. The expectation is that a non-qualifying user comes back `failed` or with the age check or field false; this is not observed. Until it is, under-age cannot be affirmatively distinguished from a technical or fraud failure, so the neutral message is used for every non-success (design note, "Open Questions / Risks").
 - A government-ID run. Such inquiries have no observed age result and yield no level until observed; see "Government-ID observation checklist".
 - Which `Persona-Version` to pin (the Action should pin the version the inspection output was captured under; docs: `https://docs.withpersona.com/versioning.md`).
 
-## 18+ paths are PROVISIONAL
+## 18+ paths
 
-The 18+ selfie and 18+ ConnectID (`connect_id_over_18`) paths are provisional until an 18+ inquiry has been inspected, and `/vault` must not be wired before then. When an 18+ inquiry exists, run from the repo root with a Sandbox key:
+The 18+ ConnectID path is confirmed live: ConnectID reports the over-18 answer in the inquiry field `connect_id_over_18`, which the Action reads. The 18+ selfie path is PROVISIONAL until an 18+ selfie inquiry shows which check reflects the 18 threshold; government ID stays provisional (see the checklist below).
+
+**Template-editing checklist.** A field added to a template exists only as a draft until the template is published; an unpublished 18+ template yields inquiries with `connect_id_over_16` null and no `connect_id_over_18`, and the Action then correctly fails closed. After editing a template, publish it, create a new inquiry, and confirm the field list with `inspect.mjs` before testing. To inspect an inquiry, run from the repo root with a Sandbox key:
 
 - `node scripts/persona-inspect/inspect.mjs inspect inq_xxx`
 - `node scripts/persona-inspect/inspect.mjs verifications inq_xxx`
