@@ -68,6 +68,14 @@ for (const both of [['removeTargetThrows', 'removeScopeThrows'], ['removeTargetA
   for (const p of ['int', 'ref']) for (const a of ['C', 'V']) add(`api.both.${both.join('+')}.${p}.${a}`, { api: both, aud: a, held: HELD.none, protocol: PROTO[p], scopes: scopesFor(a, 'own') });
 add('api.removeTargetThrows+setClaimThrows', { api: ['removeTargetThrows', 'removeScopeThrows', 'setClaimThrows'], held: HELD.none, protocol: PROTO.ref, scopes: scopesFor('C', 'own') });
 
+// ---- ID-token display record (osa/record): cap, dropped items, failure of the claim only
+const validRec = (i) => ({ level: '16plus_estimated', provider: 'persona', method: 'selfie', template_id: 't', inquiry_id: 'i' + i, verification_types: ['x'], verified_at: '2026-10-14T00:00:00.000Z' });
+for (const p of ['int', 'ref']) {
+  add(`idrec.cap25.${p}`, { protocol: PROTO[p], scopes: scopesFor('C', 'own'), osaRaw: { verifications: Array.from({ length: 25 }, (_, i) => validRec(i)) } });
+  add(`idrec.badItems.${p}`, { protocol: PROTO[p], scopes: scopesFor('C', 'own'), osaRaw: { verifications: [null, 5, { level: 'bogus' }, { level: '16plus_estimated' }, { ...validRec(1), provider: 5 }, { ...validRec(2), method: undefined }, { ...validRec(3), verified_at: null }, validRec(4)] } });
+  add(`idrec.extraKeys.${p}`, { protocol: PROTO[p], scopes: scopesFor('C', 'own'), osaRaw: { verifications: [{ ...validRec(1), reference_id: 'auth0|x', birthdate: 'SENTINEL-BIRTHDATE-1971-02-03' }], last_attempts: { '16plus': { outcome: 'not_of_age' } } } });
+  for (const m of ['idTokenThrows', 'idTokenAbsent']) for (const h of ['none', 'e16', 'v18']) add(`idrec.${m}.${h}.${p}`, { api: [m], protocol: PROTO[p], held: HELD[h], scopes: scopesFor('C', 'own') });
+}
 // ---- /continue
 const cont = (id, c) => cases.push({ id: 'k.' + id, kind: 'continue', aud: 'C', protocol: PROTO.int, metadata: META, scopes: scopesFor(SC[c.aud] ? c.aud : 'C', 'own'), held: HELD.none, ...c });
 for (const [n, c] of Object.entries({ unknown: { aud: 'https://elsewhere' }, missing: { noRS: true }, empty: { aud: '' } })) cont(`aud.${n}`, { ...c, scopes: scopesFor('C', 'own'), fetch: { body: { vs: [['selfie']] } } });
@@ -129,6 +137,8 @@ for (const a of ['C', 'V']) {
   cont(`userEmpty.${a}`, { aud: a, userId: '', fetch: { body: { vs: [['selfie']] } } });
 }
 // ---- privacy: sentinels everywhere, in pass and fail, plus a sentinel in the thrown fetch error
+for (const m of ['idTokenThrows', 'idTokenAbsent']) for (const r of ['selfieC', 'failC']) cont(`api.${m}.${r}`, { api: [m], held: HELD.e16, fetch: { body: results[r][1] } });
+cont('idrec.refuse.held', { held: HELD.v18, metadata: {}, fetch: { body: { vs: [['selfie']] } } });
 cont('privacy.pass', { fetch: { body: { vs: [['selfie'], ['gov']], extra: true } } });
 cont('privacy.fail', { fetch: { body: { vs: [['selfie', { age: 'failed' }]], extra: true } } });
 cont('privacy.gov', { fetch: { body: { vs: [['gov']], extra: true } } });

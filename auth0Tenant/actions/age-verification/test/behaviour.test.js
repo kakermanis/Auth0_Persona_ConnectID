@@ -7,7 +7,6 @@ const { runCase } = require('./golden/harness.js');
 const impl = require('../age-verification.js');
 
 const NS = 'https://claims.kitsunekollective.demo/osa/';
-const ACR = (part, t, a) => `urn:kitsunekollective:au:osa:2021:${part}:${t}:${a}`;
 const COMM = ['status:community_lounge', 'read:community_lounge', 'write:community_lounge'];
 const VAULT = ['status:collectors_vault', 'access:collectors_vault'];
 const HELD = { none: { v: [] }, e16: { v: ['16plus_estimated'] }, v16: { v: ['16plus_verified'] }, e18: { v: ['18plus_estimated'] }, v18: { v: ['18plus_verified'] } };
@@ -22,6 +21,9 @@ const metaSets = (raw) => raw.calls.filter((c) => c.op === 'transaction.setMetad
 const DEBUG_LOG = /^age-verification (outcome=persona_(create_start|create_inquiry_success|redirecting)|DEBUG )/;
 const debugLines = (raw) => raw.logs.map((l) => l.text).filter((t) => t.startsWith('age-verification DEBUG '));
 const logLines = (raw) => raw.logs.map((l) => l.text).filter((t) => !DEBUG_LOG.test(t));
+const RECORD = NS + 'record';
+const idClaims = (raw) => raw.calls.filter((c) => c.op === 'idToken.setCustomClaim').map((c) => c.args);
+const idRecord = (raw) => (idClaims(raw)[0] || [])[1];
 const written = (raw) => raw.calls.filter((c) => c.op === 'user.setAppMetadata').map((c) => c.args[1]);
 
 // ---- onExecutePostLogin decision table
@@ -148,34 +150,30 @@ test('execute: the API key and response PII never reach logs, metadata, redirect
   }
 });
 
-// ---- claims minted from stored state (the single mint function)
+// ---- claims minted from stored state (the single mint function). The access token carries osa/claims and
+// osa/last_attempt only (Decision 1); the display record is the ID-token claim, tested below.
 const mint = [
-  ['nobody verified: all false, no acr/amr/ivm, empty verification', HELD.none, OFF, undefined],
-  ['16plus_estimated', HELD.e16, { ...OFF, '16plus_estimated': true }, ACR('part4a', '16plus', 'estimated')],
-  ['16plus_verified implies 16plus_estimated', HELD.v16, { ...OFF, '16plus_estimated': true, '16plus_verified': true }, ACR('part4a', '16plus', 'verified')],
-  ['18plus_estimated implies 16plus_estimated and NOT 16plus_verified', HELD.e18, { ...OFF, '16plus_estimated': true, '18plus_estimated': true }, ACR('part9', '18plus', 'estimated')],
-  ['18plus_verified implies all four', HELD.v18, { '16plus_estimated': true, '16plus_verified': true, '18plus_estimated': true, '18plus_verified': true }, ACR('part9', '18plus', 'verified')],
-  ['16plus_verified + 18plus_estimated: union, provenance 18plus_estimated (precedence)', { v: ['16plus_verified', '18plus_estimated'] }, { ...OFF, '16plus_estimated': true, '16plus_verified': true, '18plus_estimated': true }, ACR('part9', '18plus', 'estimated')],
-  ['ACR regression: 18plus_verified holder asking for Community mints the 18plus_verified ACR', HELD.v18, { '16plus_estimated': true, '16plus_verified': true, '18plus_estimated': true, '18plus_verified': true }, ACR('part9', '18plus', 'verified')],
+  ['nobody verified: all four false', HELD.none, OFF],
+  ['16plus_estimated', HELD.e16, { ...OFF, '16plus_estimated': true }],
+  ['16plus_verified implies 16plus_estimated', HELD.v16, { ...OFF, '16plus_estimated': true, '16plus_verified': true }],
+  ['18plus_estimated implies 16plus_estimated and NOT 16plus_verified', HELD.e18, { ...OFF, '16plus_estimated': true, '18plus_estimated': true }],
+  ['18plus_verified implies all four', HELD.v18, { '16plus_estimated': true, '16plus_verified': true, '18plus_estimated': true, '18plus_verified': true }],
+  ['16plus_verified + 18plus_estimated: union of closures', { v: ['16plus_verified', '18plus_estimated'] }, { ...OFF, '16plus_estimated': true, '16plus_verified': true, '18plus_estimated': true }],
 ];
-for (const [name, held, claims, acr] of mint) {
+for (const [name, held, claims] of mint) {
   test(`mint: ${name}`, async () => {
     const { raw } = await runCase({ kind: 'execute', aud: 'C', protocol: 'oauth2-refresh-token', held, scopes: COMM }, impl);
-    const c = claimsOf(raw);
-    assert.deepEqual(c[NS + 'claims'], claims);
-    assert.equal(c[NS + 'acr'], acr);
-    assert.equal(NS + 'acr' in c, acr !== undefined);
-    assert.ok(!('acr' in c) && !('amr' in c), 'literal acr/amr never set');
-    if (held.v.length === 0) assert.deepEqual(c[NS + 'verification'], []);
+    assert.deepEqual(claimsOf(raw)[NS + 'claims'], claims);
   });
 }
-test('mint: method claims (selfie -> amr facliv; connectid -> amr [] + ivm connectid)', async () => {
-  const sel = claimsOf((await runCase({ kind: 'execute', aud: 'C', protocol: 'oauth2-refresh-token', held: HELD.e16, scopes: COMM }, impl)).raw);
-  assert.deepEqual(sel[NS + 'amr'], ['facliv']);
-  assert.ok(!(NS + 'ivm' in sel));
-  const cid = claimsOf((await runCase({ kind: 'execute', aud: 'C', protocol: 'oauth2-refresh-token', held: HELD.v16, scopes: COMM }, impl)).raw);
-  assert.deepEqual(cid[NS + 'amr'], []);
-  assert.deepEqual(cid[NS + 'ivm'], ['connectid']);
+test('mint: the access token carries no osa key other than claims and last_attempt, for every held level, audience and protocol', async () => {
+  for (const held of Object.values(HELD)) for (const [aud, scopes] of [['C', COMM], ['V', VAULT]]) for (const protocol of ['oidc-basic-profile', 'oauth2-refresh-token']) {
+    const { raw } = await runCase({ kind: 'execute', aud, protocol, held: { ...held, att: { '16plus': 'not_of_age', '18plus': 'inconclusive' } }, scopes, create: { status: 500 } }, impl);
+    const keys = Object.keys(claimsOf(raw)).filter((k) => k.startsWith(NS));
+    assert.ok(keys.includes(NS + 'claims'));
+    assert.ok(keys.every((k) => k === NS + 'claims' || k === NS + 'last_attempt'), keys.join());
+    for (const gone of ['acr', 'amr', 'ivm', 'verification', 'record']) assert.ok(!(NS + gone in claimsOf(raw)), gone);
+  }
 });
 test('mint: osa/last_attempt is {threshold, outcome} only, for the requested threshold, only while unmet', async () => {
   const att = (v, a) => runCase({ kind: 'execute', aud: 'C', protocol: 'oauth2-refresh-token', held: { v, att: a }, scopes: COMM }, impl).then((r) => claimsOf(r.raw)[NS + 'last_attempt']);
@@ -285,7 +283,7 @@ test('continue: stale event.user does not lose earlier records; one whole-osa wr
   assert.deepEqual(written(a.raw)[0].verifications.map((v) => v.level), ['16plus_verified', '18plus_estimated']);
   assert.equal(written(a.raw).length, 1);
   assert.equal(claimsOf(a.raw)[NS + 'claims']['16plus_verified'], true);
-  assert.equal(claimsOf(a.raw)[NS + 'acr'], ACR('part9', '18plus', 'estimated'));
+  assert.deepEqual(idRecord(a.raw).map((r) => r.level), ['16plus_verified', '18plus_estimated']);
   const b = await run({ v: ['18plus_estimated'] }, { vs: [['selfie']] });
   assert.equal(written(b.raw).length, 0);
 });
@@ -378,4 +376,58 @@ test('continue debug: lines carry no field value, user id, API key, PII sentinel
   const text = debugLines(raw).join('\n');
   assert.ok(text.length > 0);
   assert.ok(!/SYNTHETICUSER|sk_test|SENTINEL|sentinel|tenant\.example|itmpl_/.test(text));
+});
+
+// ---- the ID-token display record (osa/record): at most 20 items, exactly four keys each, ID token only
+const FOUR = ['level', 'method', 'provider', 'verified_at'];
+const AT = '2026-10-14T00:00:00.000Z';
+test('id token record: a verified holder gets exactly the four keys, on the ID token only, on refresh and interactive logins', async () => {
+  for (const protocol of ['oauth2-refresh-token', 'oidc-basic-profile']) {
+    const { raw } = await runCase({ kind: 'execute', aud: 'C', protocol, held: HELD.v16, scopes: COMM }, impl);
+    assert.deepEqual(idClaims(raw), [[RECORD, [{ level: '16plus_verified', method: 'connectid', provider: 'persona', verified_at: AT }]]]);
+    assert.ok(!(RECORD in claimsOf(raw)));
+  }
+});
+test('id token record: one item per stored record, in stored order, nothing else from the stored record', async () => {
+  const { raw } = await runCase({ kind: 'execute', aud: 'V', protocol: 'oauth2-refresh-token', held: { v: ['16plus_verified', '18plus_estimated'] }, scopes: VAULT }, impl);
+  assert.deepEqual(idRecord(raw).map((r) => r.level), ['16plus_verified', '18plus_estimated']);
+  for (const item of idRecord(raw)) assert.deepEqual(Object.keys(item).sort(), FOUR);
+  assert.ok(!/inquiry_id|template_id|verification_types|last_attempt|outcome|threshold|reference/.test(JSON.stringify(idClaims(raw))));
+});
+test('id token record: absent (not set at all) when there are no records, even with a recorded attempt', async () => {
+  for (const held of [HELD.none, { v: [], att: { '16plus': 'not_of_age' } }]) for (const protocol of ['oauth2-refresh-token', 'oidc-basic-profile']) {
+    const { raw } = await runCase({ kind: 'execute', aud: 'C', protocol, held, scopes: COMM, create: { status: 500 } }, impl);
+    assert.deepEqual(idClaims(raw), []);
+  }
+});
+test('id token record: a plain audience-less login sets it from the stored value, with no access-token claims', async () => {
+  const { raw } = await runCase({ kind: 'execute', noRS: true, protocol: 'oidc-basic-profile', held: HELD.e16, scopes: ['openid'] }, impl);
+  assert.equal(idRecord(raw).length, 1);
+  assert.equal(raw.calls.some((c) => c.op === 'accessToken.setCustomClaim'), false);
+});
+test('id token record: capped at 20 items and items with a bad level or a non-string field are dropped', async () => {
+  const rec = (i) => ({ level: '16plus_estimated', provider: 'persona', method: 'selfie', template_id: 't', inquiry_id: 'i' + i, verification_types: [], verified_at: AT });
+  const many = await runCase({ kind: 'execute', aud: 'C', protocol: 'oauth2-refresh-token', held: HELD.none, osaRaw: { verifications: Array.from({ length: 25 }, (_, i) => rec(i)) }, scopes: COMM }, impl);
+  assert.equal(idRecord(many.raw).length, 20);
+  const bad = await runCase({ kind: 'execute', aud: 'C', protocol: 'oauth2-refresh-token', held: HELD.none, osaRaw: { verifications: [null, { level: 'bogus' }, { ...rec(1), provider: 5 }, { ...rec(2), method: undefined }, rec(3)] }, scopes: COMM }, impl);
+  assert.deepEqual(idRecord(bad.raw), [{ level: '16plus_estimated', method: 'selfie', provider: 'persona', verified_at: AT }]);
+});
+test('id token record: /continue builds it from the value just written, not the pre-write snapshot', async () => {
+  const { raw } = await runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: HELD.none, scopes: COMM, fetch: { body: { vs: [['selfie']] } } }, impl);
+  assert.deepEqual(idRecord(raw), [{ level: '16plus_estimated', method: 'selfie', provider: 'persona', verified_at: '2026-10-14T01:02:03.000Z' }]);
+});
+test('id token record: /continue failure paths still set it from the stored value, and a failed attempt adds nothing', async () => {
+  const stored = await runCase({ kind: 'continue', aud: 'V', protocol: 'oidc-basic-profile', metadata: {}, held: HELD.e18, scopes: VAULT }, impl);
+  assert.deepEqual(idRecord(stored.raw).map((r) => r.level), ['18plus_estimated']);
+  const failed = await runCase({ kind: 'continue', aud: 'C', protocol: 'oidc-basic-profile', metadata: { persona_inquiry_id: 'inq_SYNTH1' }, held: HELD.none, scopes: COMM, fetch: { body: { vs: [['selfie', { age: 'failed' }]] } } }, impl);
+  assert.deepEqual(idClaims(failed.raw), []);
+});
+test('id token record: if the ID token API fails or is absent only that claim is lost; access claims and scopes are unaffected', async () => {
+  for (const m of ['idTokenThrows', 'idTokenAbsent']) {
+    const { raw } = await runCase({ kind: 'execute', aud: 'C', protocol: 'oauth2-refresh-token', held: HELD.e16, scopes: COMM, api: [m] }, impl);
+    assert.equal(raw.thrown, null);
+    assert.equal(claimsOf(raw)[NS + 'claims']['16plus_estimated'], true);
+    assert.deepEqual(removed(raw), []);
+    assert.deepEqual(raw.logs.map((l) => l.text), ['age-verification outcome=id_token_claim_failed']);
+  }
 });

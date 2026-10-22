@@ -69,11 +69,12 @@ function buildApi(c, calls) {
     redirect: { sendUserTo: rec1('redirect.sendUserTo', thr('redirectThrows')), canRedirect: () => c.canRedirect !== false },
     transaction: { setMetadata: rec1('transaction.setMetadata', thr('setMetadataThrows')), removeTargetScope: rec1('transaction.removeTargetScope', thr('removeTargetThrows')), addScope: rec1('transaction.addScope'), addTargetScope: rec1('transaction.addTargetScope') },
     accessToken: { setCustomClaim: rec1('accessToken.setCustomClaim', thr('setClaimThrows')), removeScope: rec1('accessToken.removeScope', thr('removeScopeThrows')), addScope: rec1('accessToken.addScope') },
-    idToken: { setCustomClaim: rec1('idToken.setCustomClaim') },
+    idToken: { setCustomClaim: rec1('idToken.setCustomClaim', thr('idTokenThrows')) },
     user: { setAppMetadata: rec1('user.setAppMetadata', thr('setMetaThrows')) },
   };
   if (m.has('removeTargetAbsent')) delete api.transaction.removeTargetScope;
   if (m.has('removeScopeAbsent')) delete api.accessToken.removeScope;
+  if (m.has('idTokenAbsent')) delete api.idToken;
   return api;
 }
 

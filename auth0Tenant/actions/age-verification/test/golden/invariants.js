@@ -52,6 +52,8 @@ function violations(c, raw, event, reads = []) {
     const key = cl.args[0];
     if (key === 'acr' || key === 'amr') bad('I5', 'literal ' + key);
     if (typeof key !== 'string' || !key.startsWith(NS)) bad('I5', 'un-namespaced claim ' + key);
+    // The access token carries osa/claims and osa/last_attempt only: osa/acr, amr, ivm, verification and record are gone.
+    if (key !== NS + 'claims' && key !== NS + 'last_attempt') bad('I5', 'access token carries ' + key);
     if (key === NS + 'claims') {
       const val = unwrap(cl.args[1]);
       const ks = Object.keys(val).sort().join();
@@ -59,7 +61,7 @@ function violations(c, raw, event, reads = []) {
     }
   }
   const okLog = /^age-verification inquiry=[A-Za-z0-9_-]{1,100} outcome=(verified|not_of_age|inconclusive)$/;
-  const okLogs = ['age-verification outcome=scope_removal_failed', 'age-verification outcome=persona_create_failed'];
+  const okLogs = ['age-verification outcome=scope_removal_failed', 'age-verification outcome=persona_create_failed', 'age-verification outcome=id_token_claim_failed'];
   // TEMPORARY debug allowlist: live-test debug lines in the Action that print the template id, the inquiry id and the
   // redirect URL. Remove these patterns (and the lines in the Action) before production. Anything else stays forbidden.
   const TOKEN = '[A-Za-z0-9_-]{1,100}';
@@ -147,7 +149,26 @@ function violations(c, raw, event, reads = []) {
   const denies = ops('access.deny');
   if (denies.length && !(isCont && !k)) bad('I13', 'deny outside /continue unknown audience');
   if (isCont && !k && (!denies.length || raw.fetches.length || claims.length)) bad('I13', '/continue unknown audience must deny with no fetch and no claims');
-  if (raw.calls.some((x) => x.op.startsWith('idToken.'))) bad('I14', 'idToken touched');
+  // I14: the ID token carries exactly one claim, osa/record: at most 20 items of exactly {level, method, provider, verified_at},
+  // built from the written value (continue) or the stored value, absent when there are no records, never on the access token.
+  const idClaims = ops('idToken.setCustomClaim');
+  const recordsOf = (osa) => (osa && Array.isArray(osa.verifications) ? osa.verifications : [])
+    .filter((r) => r && typeof r === 'object' && CLOSURE[r.level] && [r.provider, r.method, r.verified_at].every((x) => typeof x === 'string'))
+    .slice(0, 20).map((r) => ({ level: r.level, method: r.method, provider: r.provider, verified_at: r.verified_at }));
+  if (raw.calls.some((x) => x.op.startsWith('idToken.') && x.op !== 'idToken.setCustomClaim')) bad('I14', 'idToken touched other than setCustomClaim');
+  if (idClaims.length > 1) bad('I14', 'ID token claim set more than once');
+  for (const ic of idClaims) {
+    const val = unwrap(ic.args[1]);
+    if (ic.args[0] !== NS + 'record') bad('I14', 'ID token claim ' + ic.args[0]);
+    if (!Array.isArray(val) || val.length === 0 || val.length > 20) bad('I14', 'record array size');
+    else for (const item of val) if (Object.keys(item).sort().join() !== 'level,method,provider,verified_at') bad('I14', 'record keys ' + Object.keys(item));
+    if (JSON.stringify(val) !== JSON.stringify(recordsOf(finalOsa))) bad('I14', 'record is not built from the written/stored value');
+  }
+  const minted = claims.length > 0 && !(c.api || []).includes('setClaimThrows');
+  const plainLogin = !isCont && !k && !c.rsThrows;
+  const idBroken = (c.api || []).includes('idTokenThrows') || (c.api || []).includes('idTokenAbsent');
+  if ((minted || plainLogin) && recordsOf(finalOsa).length && !idClaims.length && !idBroken) bad('I14', 'records exist but the ID token claim was not set');
+  if (recordsOf(finalOsa).length === 0 && idClaims.length) bad('I14', 'ID token claim set with no records');
   const all = JSON.stringify(raw);
   for (const s of [...Object.values(SENTINELS).map(String), RAW_KEY, NET_SENTINEL]) if (all.includes(s)) bad('I15', 'leak: ' + s.slice(0, 30));
   // I16 (Principle 10): no age/DOB/band/PII/biometric property of the Persona body is ever read.

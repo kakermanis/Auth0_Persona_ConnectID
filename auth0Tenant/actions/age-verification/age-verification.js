@@ -22,14 +22,8 @@ const ALL_GATED = new Set(Object.values(THRESHOLDS).flatMap((t) => t.gatedScopes
 // ---- levels: two axes (estimated < verified, 16 < 18), NOT a chain; 16plus_verified and 18plus_estimated are incomparable
 const E16 = '16plus_estimated', V16 = '16plus_verified', E18 = '18plus_estimated', V18 = '18plus_verified';
 const CLOSURE = { [E16]: [E16], [V16]: [V16, E16], [E18]: [E18, E16], [V18]: [V18, V16, E18, E16] };
-const ACR = {
-  [E16]: 'urn:kitsunekollective:au:osa:2021:part4a:16plus:estimated',
-  [V16]: 'urn:kitsunekollective:au:osa:2021:part4a:16plus:verified',
-  [E18]: 'urn:kitsunekollective:au:osa:2021:part9:18plus:estimated',
-  [V18]: 'urn:kitsunekollective:au:osa:2021:part9:18plus:verified',
-};
-const PRECEDENCE = [V18, E18, V16, E16]; // provenance only (which stored record supplies acr/amr/ivm); no gate reads it
 const OUTCOMES = ['not_of_age', 'inconclusive'];
+const MAX_RECORDS = 20;
 const RECORD_KEYS = ['level', 'provider', 'method', 'template_id', 'inquiry_id', 'verification_types', 'verified_at'];
 
 const isLevel = (v) => typeof v === 'string' && Object.hasOwn(CLOSURE, v);
@@ -45,47 +39,47 @@ function computeClaims(verifications) {
 }
 const satisfies = (claims, level) => isLevel(level) && claims[level] === true;
 
-// Latest record per level, ordered by precedence; [0] is the provenance record.
-function latestPerLevel(verifications) {
-  const byLevel = new Map();
-  for (const r of Array.isArray(verifications) ? verifications : []) {
-    if (!r || typeof r !== 'object' || !isLevel(r.level)) continue;
-    const cur = byLevel.get(r.level);
-    if (!cur || String(r.verified_at || '') >= String(cur.verified_at || '')) byLevel.set(r.level, r);
-  }
-  return PRECEDENCE.filter((l) => byLevel.has(l)).map((l) => byLevel.get(l));
-}
-
-// government_id is PROVISIONAL (design note OQ8); persona evaluation below never produces it yet.
-function methodClaims(method) {
-  if (method === 'selfie') return { amr: ['facliv'] };
-  if (method === 'connectid') return { amr: [], ivm: ['connectid'] };
-  if (method === 'government_id') return { amr: [], ivm: ['phy'] };
-  return { amr: [] };
-}
-
 const pickRecord = (r) => ({
   ...Object.fromEntries(RECORD_KEYS.map((k) => [k, r[k]])),
   verification_types: Array.isArray(r.verification_types) ? r.verification_types.filter((x) => typeof x === 'string') : [],
 });
 
-// THE single mint function (just-verified and already-held paths both use it).
+// THE single mint function (just-verified and already-held paths both use it). The access token carries osa/claims
+// and osa/last_attempt only (design note Decision 1): no acr/amr/ivm/verification/record.
 function mintClaims(osa, ctx) {
   const stored = asObject(osa);
-  const records = latestPerLevel(stored.verifications);
-  const claims = computeClaims(records);
-  const out = { [NS + 'claims']: claims, [NS + 'verification']: records.map(pickRecord) };
-  if (records.length) {
-    const mc = methodClaims(records[0].method);
-    out[NS + 'acr'] = ACR[records[0].level];
-    out[NS + 'amr'] = mc.amr;
-    if (mc.ivm) out[NS + 'ivm'] = mc.ivm;
-  }
+  const claims = computeClaims(stored.verifications);
+  const out = { [NS + 'claims']: claims };
   if (!satisfies(claims, ctx.requiredLevel)) {
     const att = asObject(stored.last_attempts)[ctx.thresholdKey];
     if (att && OUTCOMES.includes(att.outcome)) out[NS + 'last_attempt'] = { threshold: ctx.thresholdKey, outcome: att.outcome };
   }
   return out;
+}
+
+// ID-token display record (design note Decision 1): at most MAX_RECORDS items of exactly four keys, built from the
+// osa value passed in (the local variable the Action wrote, never event.user). Items with a bad level or a non-string
+// field are dropped. Never an inquiry id, template id, attempt, outcome or anything age-related.
+const recordOf = (r) => ({ level: r.level, method: r.method, provider: r.provider, verified_at: r.verified_at });
+const isDisplayable = (r) => r !== null && typeof r === 'object' && isLevel(r.level) && [r.method, r.provider, r.verified_at].every((v) => typeof v === 'string');
+
+function buildRecords(osa) {
+  const stored = asObject(osa);
+  const items = Array.isArray(stored.verifications) ? stored.verifications : [];
+  return items.filter(isDisplayable).slice(0, MAX_RECORDS).map(recordOf);
+}
+
+// Only the claim is lost if the ID-token API is unavailable (it may not exist on a refresh exchange): never throws.
+function setRecordClaim(api, osa) {
+  const records = buildRecords(osa);
+  if (records.length === 0) {
+    return;
+  }
+  try {
+    api.idToken.setCustomClaim(NS + 'record', records);
+  } catch (_e) {
+    console.log('age-verification outcome=id_token_claim_failed');
+  }
 }
 
 const withParts = (osa) => ({
@@ -246,6 +240,7 @@ function requiredLevelFor(threshold, event) {
 function setClaims(api, osa, ctx) {
   const claims = mintClaims(osa, ctx);
   for (const k of Object.keys(claims)) api.accessToken.setCustomClaim(k, claims[k]);
+  setRecordClaim(api, osa);
 }
 
 const isFilled = (v) => typeof v === 'string' && v !== '';
@@ -294,7 +289,11 @@ async function onExecutePostLogin(event, api) {
   try {
     requested = requestedScopes(event);
     threshold = thresholdFor(event);
-    if (!threshold) { removeScopes(api, gatedToRemove(null, requested, true)); return; }
+    if (!threshold) {
+      removeScopes(api, gatedToRemove(null, requested, true));
+      setRecordClaim(api, asObject(event.user?.app_metadata?.osa));
+      return;
+    }
     const requiredLevel = requiredLevelFor(threshold, event);
     const osa = asObject(event.user?.app_metadata?.osa);
     const held = satisfies(computeClaims(osa.verifications), requiredLevel);
