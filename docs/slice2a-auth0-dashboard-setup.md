@@ -11,7 +11,7 @@
 One threshold-parameterized Post-Login Action ("Age Verification") that:
 
 - runs on every login and refresh exchange, but redirects to Persona only for an interactive login that requests a gated scope for a level the user does not hold. The redirect is preceded by a Persona API call that creates the inquiry (`reference-id` = Auth0 `user_id`), and its target is Persona's Auth0 integration endpoint (Step 7);
-- is the only writer of `app_metadata.osa` and the only minter of the `osa/*` access-token claims;
+- is the only writer of `app_metadata.osa` and the only minter of the `osa/*` access-token claims (`osa/claims`, `osa/last_attempt`) and of the display-only ID-token claim `osa/record`;
 - grants or withholds the gated scopes with `api.transaction.removeTargetScope` (never `addScope`).
 
 The storefront login is audience-less (`openid profile email offline_access`); both audience tokens are acquired lazily through Multi-Resource Refresh Tokens (MRRT). Two audiences, each with a non-gated status scope and gated scopes:
@@ -149,7 +149,7 @@ Behaviour is defined by the design note, not restated here: the mint rule and cl
 - The redirect is guarded by the protocol check and `api.redirect.canRedirect()`; the audience comes from `event.resource_server.identifier`; failure to derive audience or required level fails closed.
 - The inquiry is created via the Persona API with a timeout (fails closed on error or timeout), `reference-id` = Auth0 `user_id`; the inquiry ID is stored in transaction metadata and the redirect target is `https://withpersona.com/integrations/auth0-verify?inquiry-id=...&auth0-domain=...`.
 - A gated scope not earned is removed with `api.transaction.removeTargetScope(scope)` (confirmed: updates `target_scopes` in real time, [reference](https://auth0.com/docs/actions/reference/post-login/post-login-api-object#api-transaction-removetargetscope-scope)); `api.accessToken.removeScope` is a fallback only; `addScope`/`addTargetScope` is never used.
-- One mint function computes all claims and is called by both the "already held" and "just verified" paths. Claims go on the access token only, under the `https://claims.kitsunekollective.demo/osa/` namespace; literal `acr`/`amr` are never set.
+- One mint function computes all claims and is called by both the "already held" and "just verified" paths. The access token carries only `osa/claims` and `osa/last_attempt`, under the `https://claims.kitsunekollective.demo/osa/` namespace. The ID token carries only the display-only `https://claims.kitsunekollective.demo/osa/record`, set with `api.idToken.setCustomClaim`: an array of at most 8 records with six keys each (`level`, `method`, `provider`, `verification_types`, `verified_at`, `inquiry_id`), absent when there are none, never containing `template_id` or `last_attempt`. The storefront's `beforeSessionSaved` hook keeps it in `session.user`. Literal `acr`/`amr` are never set. This needs no Dashboard setting changes.
 - The whole `app_metadata.osa` object is built from a local variable and written once with `api.user.setAppMetadata`.
 - Two Persona API requests per verification: one to create the inquiry in `onExecutePostLogin`, and one `GET /api/v1/inquiries/{id}?include=verifications` in `onContinuePostLogin` (fetching verifications individually adds nothing; confirmed by the user's run).
 - The Action reads only yes/no signals Persona has already produced, and never reads, computes, stores or logs an actual age, date of birth or age band, not even in memory (design note Decision 3, "Method-agnostic pass rule"; Principle 10 in `docs/solutionArchitecture.md`).
@@ -187,7 +187,7 @@ Deploy and bind:
 
 ## Step 9: End-to-end verification checklist and live-tenant tests
 
-You run these. Every item is **unverified** until you run it and record the result. Items map to the design note's live-tenant verification items (Decision 2) and open items (Open Questions 5, 9, 10). Inspect the **access token** (not the ID token) for each audience, e.g. via a JWT decoder.
+You run these. Every item is **unverified** until you run it and record the result. Items map to the design note's live-tenant verification items (Decision 2) and open items (Open Questions 5, 9, 10). Inspect the **access token** for each audience, e.g. via a JWT decoder; the ID token is checked separately in items 17 and 23.
 
 | # | Test | Expected | Result |
 |---|---|---|---|
@@ -207,12 +207,13 @@ You run these. Every item is **unverified** until you run it and record the resu
 | 14 | `returnTo` end-to-end | User returns to the originating page after verification | unverified |
 | 15 | Full Persona round trip (16+): complete selfie inquiry | `/continue` validated, `verifications[]` appended, claims minted, `/community` renders | unverified |
 | 16 | Non-success outcomes (abandon, decline, expired) | No verified write, `last_attempts` per design, neutral failure page, gated scope withheld | unverified |
-| 17 | ID token and `/userinfo` | Carry no `osa/*` claims; no literal `acr`/`amr` on any token | unverified |
+| 17 | ID token and `/userinfo` | The ID token carries only `osa/record` under the osa namespace (no `osa/claims`, `osa/last_attempt`); `/userinfo` carries no `osa/*` claims; no literal `acr`/`amr` on any token | unverified |
 | 18 | No claim leakage across audiences | A Community token does not satisfy Vault and vice versa | unverified |
 | 19 | Vault gate with `18plus_estimated` and with `18plus_verified` holders (refresh and interactive) | Both granted `access:collectors_vault`, no redirect; a `16plus`-only holder is redirected to the 18+ template | unverified |
 | 20 | Inquiry created with `reference-id` = Auth0 `user_id` | The inquiry created by the Action shows it in Persona; `validateInquiry` accepts the inquiry | unverified |
 | 21 | `VAULT_MIN_LEVEL` secret behaviour | With it unset the Vault scope is withheld and no Persona redirect occurs; with `18plus_estimated` an unverified user requesting the Vault scope is redirected to Persona | unverified |
 | 22 | `getAccessToken` during Server Component render | Persists the refreshed token set (otherwise every render refreshes, and with refresh-token rotation a rotated token can be lost); verify a verified user is not shown the interstitial after a refresh | unverified |
+| 23 | After redeploying the Action: log in fresh, open `/auth/profile`, and decode an access token for each audience | `/auth/profile` shows only the default claims plus `osa/record`; each access token carries only `osa/claims` and `osa/last_attempt` under the osa namespace | unverified |
 
 ## Logout, SSO and local development
 
@@ -226,7 +227,7 @@ You run these. Every item is **unverified** until you run it and record the resu
 - **Persona redirect loop:** `onContinuePostLogin` reads the inquiry ID only from `event.transaction.metadata` (the returning query string is ignored). Confirm the metadata was set before the redirect, only one age-verification Action is bound, and `onContinuePostLogin` is exported and deployed; check Action logs.
 - **User does not return to Auth0 after Persona:** check that `auth0-domain` equals `event.request.hostname` and that the inquiry ID was stored in transaction metadata before the redirect (Step 7).
 - **Persona API 401/400/404:** wrong key environment; missing `Persona-Version` header; endpoint must be `https://api.withpersona.com/api/v1/inquiries/{id}?include=verifications` (`docs/slice2a-persona-flow-confirmation.md`).
-- **No `osa/*` claims on a token:** you are inspecting the ID token, or the token came from a request that matched no gated scope and was minted from an empty record (claims all false is correct for a never-verified user).
+- **No `osa/claims` on a token:** you are inspecting the ID token (it carries only `osa/record`), or the token came from a request that matched no gated scope and was minted from an empty record (claims all false is correct for a never-verified user).
 - **Redirect on a refresh:** impossible by design; the Trigger rule must exclude `oauth2-refresh-token`. If seen, the protocol check is wrong.
 
 ## References

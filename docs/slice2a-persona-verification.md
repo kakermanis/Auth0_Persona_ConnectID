@@ -11,11 +11,11 @@ Two Persona templates, one per age threshold (`PERSONA_TEMPLATE_ID_16PLUS`, `PER
 
 ## Method-to-level mapping
 
-| Verification type present in `included[]` | Level at the attempted threshold | Provenance claims (design note, section "Verification model, stored record, and token contract") |
+| Verification type present in `included[]` | Level at the attempted threshold | Method recorded in `app_metadata.osa.verifications[]` (design note, section "Verification model, stored record, and token contract") |
 |---|---|---|
-| `verification/selfie` | `*_estimated` | `osa/amr ["facliv"]` |
-| `verification/digital-id-connect-id` | `*_verified` | `osa/ivm ["connectid"]` |
-| `verification/government-id` (observed; age check unconfigured) | yields no level until `id_age_comparison` is configured and an under-age run is seen to fail (see "Government-ID observation checklist"); then `*_verified` (provisional) | none yet; when observed `osa/amr []`, `osa/ivm ['phy']` (provisional) |
+| `verification/selfie` | `*_estimated` | method value `facial_liveness` |
+| `verification/digital-id-connect-id` | `*_verified` | method value `connectid` |
+| `verification/government-id` (observed; age check unconfigured) | yields no level until `id_age_comparison` is configured and an under-age run is seen to fail (see "Government-ID observation checklist"); then `*_verified` (provisional) | none yet; method value to be defined when observed (provisional) |
 
 Any other or unrecognised verification type has no observed age result and yields no level. Each verification is evaluated on its own: a level is yielded only on an affirmative age result in a documented, observed place, and if several qualify the `*_verified` one wins. A government-ID verification, alone or alongside a selfie, has no observed age result so contributes nothing (a selfie alongside it can still qualify on its own) (design note, sections "3. Persona configuration: per age threshold, config-only extension" and "Acceptance Criteria", criterion G). The method is a provenance log and never a gate input. Method and age outcome are separate reads: the verification type gives the method, the age outcome is read from the location named for that method below.
 

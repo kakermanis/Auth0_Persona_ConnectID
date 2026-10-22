@@ -1,41 +1,31 @@
-# ConnectID Verification: Claim and Token Mapping
+# ConnectID Verification: Result Mapping and Evidence
 
-**Owner:** `oauth-oidc-jwt-specialist` (collaborating with `connectid-specialist` for ConnectID platform facts and `osa-compliance-specialist` for how the Act maps to these standards). **Scope:** the standards-oriented record of how a ConnectID-completed verification is expressed in the access token and `app_metadata` (method label, assurance level, why no existing registered value is borrowed, how the claim shape relates to RFC 8176, OIDC Core and RFC 7519), what the Sandbox inspection observed for ConnectID, and the one open fact recorded here (ConnectID accreditation). For the decisions and their rationale, see [`slice2a-design-note.md`](slice2a-design-note.md) (Decisions 1, 3, 4; Open Questions 3, 4, 7, 8); for the durable architecture, see [`solutionArchitecture.md`](solutionArchitecture.md) (Principles 4, 8, 9). Persona API detail is in [`slice2a-persona-verification.md`](slice2a-persona-verification.md) and is not restated here.
+**Owner:** `oauth-oidc-jwt-specialist` (collaborating with `connectid-specialist` for ConnectID platform facts and `osa-compliance-specialist` for how the Act maps to these standards). **Scope:** how a ConnectID-completed verification is recorded (stored method value, level, and what reaches the access token and the display-only ID-token claim), why the method is provenance only, what the Sandbox inspection observed for ConnectID, and the one open fact recorded here (ConnectID accreditation). For the decisions and their rationale, see [`slice2a-design-note.md`](slice2a-design-note.md) (Decisions 1, 3, 4; Open Questions 3, 4, 7, 8); for the durable architecture, see [`solutionArchitecture.md`](solutionArchitecture.md) (Principles 4, 8, 9). Persona API detail is in [`slice2a-persona-verification.md`](slice2a-persona-verification.md) and is not restated here.
 
-**Status:** Mapping specified for the 16+ template and observation-supported there. `connect_id_over_18`, the failing/under-age run and the field-population guarantee remain unverified (see "Verified vs unverified"). ConnectID accreditation (design note, Open Question 3) is open. Re-signatures by `solution-architect` and `osa-compliance-specialist` against the design note are pending.
+**Status:** Mapping specified for the 16+ template and observation-supported there. `connect_id_over_18`, the failing/under-age run and the field-population guarantee remain unverified (see "Verified vs unverified"). ConnectID accreditation (design note, Open Question 3) is open. Re-signatures by `solution-architect` and `osa-compliance-specialist` against the design note are pending. Concept/demo project: production-grade items are marked "not needed for the demo".
 
 ---
 
-## How a ConnectID result is expressed
+## How a ConnectID result is recorded
 
 | Where | Value |
 |---|---|
-| `https://claims.kitsunekollective.demo/osa/ivm` | `["connectid"]` |
-| `https://claims.kitsunekollective.demo/osa/amr` | `[]` |
-| Level (16+ template) | `16plus_verified`, ACR `urn:kitsunekollective:au:osa:2021:part4a:16plus:verified` |
-| Level (18+ template) | `18plus_verified`, ACR `urn:kitsunekollective:au:osa:2021:part9:18plus:verified` (PROVISIONAL, see below) |
 | `app_metadata.osa.verifications[].method` | `connectid` |
+| `app_metadata.osa.verifications[].level` | `16plus_verified` (16+ template); `18plus_verified` (18+ template, PROVISIONAL, see below) |
+| Access token `osa/claims` | the four booleans, the union of the downward closures of the stored levels (the only assurance claim a resource reads) |
+| ID token `osa/record` (display only) | one entry per stored record with `level`, `method`, `provider`, `verification_types`, `verified_at`, `inquiry_id`; kept in the session for the Identity Inspector and read by no gate |
 
-The Action's validation rule (verification set exactly `{verification/digital-id-connect-id}`, status `passed`, and the threshold inquiry field boolean `true`) is specified in design note Decision 3 ("Level computation" and "ConnectID rules") and is not restated. The method is provenance only: access is decided solely by `aud` + `scope` + `osa/claims` (design note, Decision 1, "Consumer check"). Only the non-PII record (level, method, inquiry ID, date) is stored (s 63F; design note Decision 1).
+The access token carries only `osa/claims` and `osa/last_attempt` (design note, Decision 1). No ACR, AMR or identity-verification-method claim is minted anywhere, so no registry of such values is used or needed.
 
-## Standards rationale
+The Action's validation rule (verification set exactly `{verification/digital-id-connect-id}`, status `passed`, and the threshold inquiry field boolean `true`) is specified in design note Decision 3 ("Level computation" and "ConnectID rules") and is not restated. The method is provenance only: access is decided solely by `aud` + `scope` + `osa/claims` (design note, Decision 1, "Consumer check"). Only the non-PII record (level, method, provider, verification types, inquiry ID, date) is stored (s 63F; design note Decision 1).
 
-**Why `ivm` and not `amr`.** `amr` in OIDC Core §2 is a "JSON array of strings that are identifiers for authentication methods used in the authentication." RFC 8176 defines the registered values (`face`, `fpt`, `pwd`, `otp`, `sc`, and so on) and every one is a way a user authenticates; none addresses identity proofing, bank-backed or Digital-ID checks. ConnectID establishes who a person is (an identity-verification method), not how this session authenticated, so it is kept out of `amr` and `osa/amr` is `[]`. The `ivm` claim of `draft-skyfire-oauth-id-verification-02` is defined as "a JSON array of case-sensitive strings that are identifiers for identity verification methods used" and parallels `amr` in syntax; a value's presence means the method succeeded, which matches how `connectid` is used (recorded only on a validated success).
+## Why the method is provenance only
 
-**Why `connectid` is an unregistered, agreed value.** The draft's registered values (§3.2) are `dbv`, `dbv1`, `dbvm`, `dig`, `phy`, `sec`, `inp`, `vid`. None describes ConnectID accurately:
+**Level mapping.** A ConnectID result maps to `*_verified` and never to `*_estimated`: vendor material implies the age outcome rests on identity previously verified with the user's bank, whereas only the selfie path is a statistical estimate. That bank-verified basis is implied by vendor material (the user authenticates in their bank app; the bank must have verified their identity within the past five years; age is "confirmed using enrollment details with a trusted financial institution"), not stated in an API reference. The level name asserts nothing about adequacy under s 108 (design note, Open Question 1). The two-axis closure and mint rule are in design note Decision 1.
 
-- `dbv` is a check of personal data against consumer-reporting sources; ConnectID is a privately operated, bank-backed identity exchange, not that.
-- `dig` is "Digital ID Document Verification (for example Mobile Driver's Licenses)"; ConnectID is not a document verification, so `dig` is not borrowed either.
+**Boundary with scope.** `scope` remains the authorization grant (RFC 6749 §3.3) and `osa/claims` the assurance fact. The stored method and the `osa/record` display claim are neither: the method is a log of what the user chose, and no gate may read `method` or `osa/record`.
 
-The draft says values SHOULD come from the registry but that, for unregistered values, "parties using this claim will need to agree upon the meanings," which "may be context specific." `connectid` is such an agreed value between this project's Action and its consumers. No `x-` prefix is used (neither draft nor OIDC Core prescribes one). The value is 9 characters; the drafts recommend registered names of no more than 8, which is a registration guideline and does not bind an agreed private value. If a registered value for bank-backed Digital ID appears, replace `connectid` with it.
-
-**Why the claim name is namespaced.** `ivm` is defined only by an Internet-Draft, so it is not in the IANA JWT Claims registry. RFC 7519 §4.2 says a Public Claim Name should be registered or contain a Collision-Resistant Name, and §4.3 warns that Private Claim Names "are subject to collision and should be used with caution." The URI-style name `https://claims.kitsunekollective.demo/osa/ivm` is a Collision-Resistant Name under a domain the project controls (the `.demo` host is a placeholder; the control requirement in §4.2 would need to hold for any real namespace).
-
-**Why `acr` and `amr` are not set literally.** They are Auth0-reserved claim names in the access token (setting them silently no-ops), hence the namespaced `osa/acr` and `osa/amr`. OIDC Core defines `acr` and `amr` as ID Token claims; this design places analogues in the audience access token only, so these are project-defined claims that borrow OIDC's vocabulary, not OIDC's `acr`/`amr`. The ACR values are URNs under the project's own namespace, consistent with OIDC Core §2 (absolute URI as `acr` value).
-
-**Level mapping.** A ConnectID result maps to `*_verified` and never to `*_estimated`: vendor material implies the age outcome rests on identity previously verified with the user's bank, whereas only the selfie path is a statistical estimate. That bank-verified basis is implied by vendor material (the user authenticates in their bank app; the bank must have verified their identity within the past five years; age is "confirmed using enrollment details with a trusted financial institution"), not stated in an API reference. The ACR URN names the statutory basis (`part4a` / `part9`) and the assurance, and asserts nothing about adequacy under s 108 (design note, Open Question 1). The two-axis closure and mint rule are in design note Decision 1.
-
-**Boundary with scope.** `scope` remains the authorization grant (RFC 6749 §3.3) and `osa/claims` the assurance fact; the method claims are neither. No gate may read `osa/ivm`.
+**Why no authentication-method or verification-method claim is minted.** No resource needs method evidence to decide access, and the method is never a gate input, so the access token does not carry it. If a resource server later needs method evidence, it would be added as a new, separately specified claim after checking RFC 8176 and the current IETF drafts for a registered value, not by reusing an invented string.
 
 ## s 63DB relevance
 
@@ -54,7 +44,8 @@ From the read-only `scripts/persona-inspect/` runs, on the 16+ template. Persona
 **Vendor statements (marketing and help-centre material, not API reference).** Per the [Persona/ConnectID press release](https://www.prnewswire.com/news-releases/persona-and-connectid-deliver-privacy-first-age-verification-for-the-australian-market-302747476.html) and the [Persona help article](https://help.withpersona.com/articles/4uFdUiZQuA2OqdGvNtBBC3), the relying party receives only an "Over 16" / "Over 18" claim, with no name, date of birth or documents. The over-18 claim appears only as a press-release example; Persona's help page gives detail only for over-16.
 
 **Eligibility limit (design consideration).** Vendor material says ConnectID requires an Australian bank account at a participating bank (CommBank, NAB, Westpac and ANZ Plus are named), and Persona notes weaker coverage for 16-17 year olds. The ConnectID path may therefore fail for many users, which is a further reason the selfie alternative must always remain offered.
-- The redirect-URL value (`connect-id-over-16`) is unsigned and is never evidence. The returning query string is ignored entirely; the inquiry id comes only from Auth0 transaction metadata (see the Persona hand-off block in the [slice 2a design note](slice2a-design-note.md)).
+
+The redirect-URL value (`connect-id-over-16`) is unsigned and is never evidence. The returning query string is ignored entirely; the inquiry id comes only from Auth0 transaction metadata (see the Persona hand-off block in the [slice 2a design note](slice2a-design-note.md)).
 
 ## Open fact recorded here: ConnectID accreditation (Open Question 3)
 
@@ -80,16 +71,14 @@ Factual owner: `connectid-specialist`. This document only records it.
 
 - `connect_id_over_18` on the 18+ template, so `18plus_verified` via ConnectID is PROVISIONAL (Open Question 4).
 - A failing, abandoned or under-age ConnectID run, so under-age cannot yet be distinguished affirmatively from a technical failure (Open Question 7; design note Decision 3, "Outcome rules").
-- Government ID: each verification is evaluated on its own and yields a level only on an affirmative age result in a documented, observed place; government ID has none observed, so a completed government-ID check yields no level (neutral message) until observed, and a government-ID plus selfie inquiry where only the selfie age check qualifies yields `*_estimated` with method `selfie`. When observed, the provisional mapping is `*_verified`, `osa/amr` `[]`, `osa/ivm` `["phy"]` (Open Question 8; design note, "3. Persona configuration: per age threshold, config-only extension" and criterion G).
+- Government ID: each verification is evaluated on its own and yields a level only on an affirmative age result in a documented, observed place; government ID has none observed, so a completed government-ID check yields no level (neutral message) until observed, and a government-ID plus selfie inquiry where only the selfie age check qualifies yields `*_estimated` with method `selfie`. When observed, the provisional mapping is level `*_verified` with method `government_id` (Open Question 8; design note, "3. Persona configuration: per age threshold, config-only extension" and criterion G).
 - ConnectID accreditation (Open Question 3).
 
 If a later run contradicts an observation above, return the finding to `persona-specialist` and `solution-architect`; do not map ConnectID to `*_verified` by inference.
 
 ## Standards sources checked
 
-Re-checked against the primary sources on 2026-10-14: RFC 8176 (rfc-editor.org), OIDC Core 1.0 (openid.net), RFC 7519 §§4.2-4.3 (rfc-editor.org), `draft-skyfire-oauth-id-verification-02` and `draft-skyfire-oauth-amr-values-02` (datatracker.ietf.org). Both drafts are active individual Internet-Drafts, not endorsed by the IETF, with no formal standing, and expire 5 April 2027; the `ivm` claim and its registry are therefore not yet standards.
-
-Not verified: the full text of OIDC Core §5.5 (claims request parameter), so no statement here relies on whether `acr`/`amr` may be requested outside the ID Token; RFC 7519 text was read only in short excerpts; the draft's exact wording on the 8-character name guideline beyond the summary retrieved.
+Rechecked against the primary source where relied on: RFC 6749 §3.3 (scope). The access token carries no authentication-method or verification-method claim, so RFC 8176, OIDC Core `acr`/`amr` semantics and the `draft-skyfire-*` drafts are not relied on by this design. Not needed for the demo: a deeper standards review of any future method-evidence claim (see "Why no authentication-method or verification-method claim is minted").
 
 ## References
 
