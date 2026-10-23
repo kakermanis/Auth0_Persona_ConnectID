@@ -24,7 +24,7 @@ before(() => {
   });
   mock.module("@/lib/auth/verificationContext", {
     namedExports: {
-      buildVerificationContext: () => ({}),
+      buildVerificationContext: async () => ({}),
     },
   });
 });

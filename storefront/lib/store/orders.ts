@@ -27,7 +27,8 @@
  */
 
 import { clearCart, getCart } from "./carts.ts";
-import type { Order } from "./types";
+import { findItemsForContext, getCatalogItem } from "./catalog.ts";
+import type { CartItem, Order, VerificationContext } from "./types";
 
 class EmptyCartError extends Error {
   constructor(userId: string) {
@@ -36,12 +37,52 @@ class EmptyCartError extends Error {
   }
 }
 
-export { EmptyCartError };
+/**
+ * The exact refusal text (docs/slice3b-design-note.md Decision 4). Neutral:
+ * it gives no age, estimate, outcome or reason beyond access not being
+ * confirmed.
+ */
+export const ORDER_NOT_ALLOWED_MESSAGE =
+  "This order includes items that need an 18+ age check. Please check your access and try again.";
+
+class OrderNotAllowedError extends Error {
+  constructor() {
+    super(ORDER_NOT_ALLOWED_MESSAGE);
+    this.name = "OrderNotAllowedError";
+  }
+}
+
+export { EmptyCartError, OrderNotAllowedError };
+
+/**
+ * Builds the VerificationContext for the cart's lines, fresh on every call
+ * and server-side (the caller supplies the builder, so lib/store stays free
+ * of Next.js and the session). It receives the real catalog items for the
+ * lines, so only the thresholds those lines need are consulted.
+ */
+export type ContextBuilder = (items: ReturnType<typeof findItemsForContext>) => Promise<VerificationContext>;
 
 function generateOrderId(): string {
   // Mock order id — no real order/payment system behind this (Slice 1b is
   // a mock checkout flow per docs/buildPlan.md Slice 1 goal).
   return `order_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Re-resolves EVERY line through the same lookup the cart path uses, with a
+ * fresh context built per call from the current session. The cart's own
+ * snapshot (label, rating, advisory) is display data and never proof of
+ * eligibility. If any line is not allowed, or its item no longer exists, the
+ * whole order is refused and the cart is left untouched.
+ */
+async function assertEveryLineAllowed(items: CartItem[], buildContext: ContextBuilder): Promise<void> {
+  const context = await buildContext(findItemsForContext(items.map((item) => item.catalogItemId)));
+  for (const item of items) {
+    if (getCatalogItem(item.catalogItemId, context) === undefined) {
+      console.log("[debug] createOrder: a line is not allowed, order refused");
+      throw new OrderNotAllowedError();
+    }
+  }
 }
 
 /**
@@ -54,12 +95,14 @@ function generateOrderId(): string {
  * a second/duplicate call against an already-cleared cart from silently
  * fabricating a zero-item order.
  */
-export function createOrder(userId: string): Order {
+export async function createOrder(userId: string, buildContext: ContextBuilder): Promise<Order> {
   const items = getCart(userId);
 
   if (items.length === 0) {
     throw new EmptyCartError(userId);
   }
+
+  await assertEveryLineAllowed(items, buildContext);
 
   const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 

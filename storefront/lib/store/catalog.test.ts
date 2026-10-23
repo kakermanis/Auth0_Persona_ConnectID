@@ -165,3 +165,40 @@ test("every item in the real catalog.json has a non-empty imageUrl (Slice 1.5, d
   }
   __setCatalogPathForTests(fixturePath); // restore the fixture override for subsequent tests
 });
+
+// ---- Slice 3b: 18plus_estimated label and hierarchy (docs/slice3b-design-note.md Decision 3, Test 7) ----
+
+import type { CatalogItem, MinVerificationLabel, VerificationContext } from "./types";
+
+const LABELS: MinVerificationLabel[] = ["none", "16plus_estimated", "16plus_verified", "18plus_estimated", "18plus_verified"];
+
+function labelled(label: string): CatalogItem {
+  return { id: `l-${label}`, name: "n", description: "d", price: 1, category: "c", imageUrl: "/i.png", minVerification: label };
+}
+
+// Claim closure: E16 -> E16; V16 -> V16,E16; E18 -> E18,E16; V18 -> V18,E18,V16,E16 (all plus "none").
+const EXPECTED: [string, VerificationContext, MinVerificationLabel[]][] = [
+  ["no claim", {}, ["none"]],
+  ["16plus_estimated", { tier1: "16plus_estimated" }, ["none", "16plus_estimated"]],
+  ["16plus_verified", { tier1: "16plus_verified" }, ["none", "16plus_estimated", "16plus_verified"]],
+  ["18plus_estimated", { tier2: "18plus_estimated" }, ["none", "16plus_estimated", "18plus_estimated"]],
+  ["18plus_verified", { tier2: "18plus_verified" }, ["none", "16plus_estimated", "16plus_verified", "18plus_estimated", "18plus_verified"]],
+];
+
+for (const [name, context, allowed] of EXPECTED) {
+  test(`label hierarchy: holder of ${name} satisfies exactly ${allowed.join(", ")}`, () => {
+    const satisfied = LABELS.filter((label) => isItemAllowed(labelled(label), context));
+    assert.deepEqual(satisfied, LABELS.filter((label) => allowed.includes(label)));
+  });
+}
+
+test("18plus_estimated does not satisfy 16plus_verified or 18plus_verified; 16plus claims never satisfy 18plus labels", () => {
+  assert.equal(isItemAllowed(labelled("16plus_verified"), { tier2: "18plus_estimated" }), false);
+  assert.equal(isItemAllowed(labelled("18plus_verified"), { tier2: "18plus_estimated" }), false);
+  assert.equal(isItemAllowed(labelled("18plus_estimated"), { tier1: "16plus_verified" }), false);
+});
+
+test("an unrecognised label still needs the strictest claim (fail closed), including for an 18plus_estimated holder", () => {
+  assert.equal(isItemAllowed(labelled("18plus_estimted"), { tier2: "18plus_estimated" }), false);
+  assert.equal(isItemAllowed(labelled("18plus_estimted"), { tier2: "18plus_verified" }), true);
+});

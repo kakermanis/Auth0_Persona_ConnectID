@@ -1,7 +1,13 @@
 "use client";
 
 /**
- * storefront/app/catalog/CatalogCard.tsx
+ * storefront/components/ProductCard.tsx
+ *
+ * Shared product card for the store catalog (/catalog) and the Vault
+ * (/vault): one implementation that takes a base path, so the Vault does
+ * not carry a copy (docs/slice3b-design-note.md Decision 3). A rated item
+ * (Vault only) also shows the "R18+" badge and the "Consumer advice: ..."
+ * line; items without a rating render exactly as before.
  *
  * Client component for a single catalog card (Slice 1.5 requirement #4,
  * docs/buildPlan.md): shows the item's image and an "Add to Cart" button
@@ -17,10 +23,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCart } from "@/lib/useCart";
 import type { CatalogItem } from "@/lib/store/types";
+import { ContentBadge } from "@/components/ContentBadge";
 
 type AddStatus = "idle" | "adding" | "added" | "error";
 
-export function CatalogCard({ item }: { item: CatalogItem }) {
+export function ProductCard({ item, basePath }: { item: CatalogItem; basePath: string }) {
   const [status, setStatus] = useState<AddStatus>("idle");
   const { addToCart } = useCart();
 
@@ -50,6 +57,7 @@ export function CatalogCard({ item }: { item: CatalogItem }) {
         {item.description}
       </p>
       <p className="font-semibold">${item.price.toFixed(2)}</p>
+      <ContentBadge item={item} />
 
       <div className="mt-1 flex items-center gap-3">
         <button
@@ -59,7 +67,7 @@ export function CatalogCard({ item }: { item: CatalogItem }) {
         >
           {status === "adding" ? "Adding..." : "Add to cart"}
         </button>
-        <Link href={`/catalog/${item.id}`} className="text-sm underline">
+        <Link href={`${basePath}/${item.id}`} className="text-sm underline">
           View details
         </Link>
       </div>

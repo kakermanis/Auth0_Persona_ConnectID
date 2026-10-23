@@ -6,6 +6,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { useUser } from "@auth0/nextjs-auth0/client";
 import { useCart } from "@/lib/useCart";
 import type { CartItem } from "@/lib/store/types";
+import { CartLineBadge } from "@/components/ContentBadge";
 
 type LoadState = "loading" | "loaded" | "error";
 
@@ -134,9 +135,12 @@ export function CartView() {
                   ) : (
                     <div className="w-14 h-14 shrink-0 rounded bg-[var(--bg-primary)]" />
                   )}
-                  <span>
-                    {item.name} &times; {item.quantity}
-                  </span>
+                  <div>
+                    <span>
+                      {item.name} &times; {item.quantity}
+                    </span>
+                    <CartLineBadge item={item} />
+                  </div>
                 </div>
                 <span>${(item.price * item.quantity).toFixed(2)}</span>
               </li>

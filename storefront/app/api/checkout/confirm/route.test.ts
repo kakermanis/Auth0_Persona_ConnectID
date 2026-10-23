@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 
 let currentMockUserId: string | null = "user-A";
+let contextForTest: { tier2?: string } = {};
 
 before(() => {
   mock.module("@/lib/auth/session", {
@@ -17,10 +18,16 @@ before(() => {
       resolveUserId: async () => currentMockUserId,
     },
   });
+  mock.module("@/lib/auth/verificationContext", {
+    namedExports: {
+      buildVerificationContext: async () => contextForTest,
+    },
+  });
 });
 
 beforeEach(() => {
   currentMockUserId = "user-A";
+  contextForTest = {};
 });
 
 test("POST /api/checkout/confirm with no session is rejected (401) before any interaction with orders.ts/carts.ts", async () => {
@@ -106,4 +113,84 @@ test("the old POST /api/checkout route (single-step checkout) has been retired â
     false,
     `expected no route.ts at ${retiredRoutePath} â€” the old single-step /api/checkout route must stay retired`,
   );
+});
+
+
+// ---- Vault purchase rules (docs/slice3b-design-note.md Decision 4, Test 5) ----
+
+const REFUSAL = "This order includes items that need an 18+ age check. Please check your access and try again.";
+
+async function addViaRoute(id: string) {
+  const { POST } = await import("@/app/api/cart/route");
+  const { NextRequest } = await import("next/server");
+  return POST(
+    new NextRequest("http://localhost/api/cart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ catalogItemId: id }),
+    }),
+  );
+}
+
+test("an unverified caller cannot add a Vault item (404, same as a missing id)", async () => {
+  currentMockUserId = "vault-unverified-user";
+  const res = await addViaRoute("vault-game-gloomwood-night");
+  assert.equal(res.status, 404);
+  const missing = await addViaRoute("vault-does-not-exist");
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await res.json(), await missing.json());
+});
+
+test("a verified caller can add a Vault item (201); the cart line snapshots label, rating and advisory for display", async () => {
+  currentMockUserId = "vault-verified-user";
+  contextForTest = { tier2: "18plus_estimated" };
+  const res = await addViaRoute("vault-game-gloomwood-night");
+  assert.equal(res.status, 201);
+  const item = (await res.json()).items[0];
+  assert.equal(item.minVerification, "18plus_estimated");
+  assert.equal(item.rating, "R18+");
+  assert.match(item.contentAdvisory, /horror/i);
+});
+
+test("confirm returns 403 with exactly the refusal message and a /vault pointer when access is no longer held; the cart is kept", async () => {
+  currentMockUserId = "vault-lost-access-user";
+  contextForTest = { tier2: "18plus_estimated" };
+  assert.equal((await addViaRoute("vault-game-gloomwood-night")).status, 201);
+  assert.equal((await addViaRoute("book-manga-flamewing-vol1")).status, 201);
+  contextForTest = {};
+  const { POST } = await import("@/app/api/checkout/confirm/route");
+  const res = await POST();
+  assert.equal(res.status, 403);
+  const body = await res.json();
+  assert.equal(body.error, REFUSAL);
+  assert.equal(body.redirectTo, "/vault");
+  assert.doesNotMatch(JSON.stringify(body), /estimat|verified|outcome|not_of_age|age of/i);
+  const { GET } = await import("@/app/api/cart/route");
+  assert.equal((await (await GET()).json()).items.length, 2);
+});
+
+test("a mixed cart confirms when the fresh context allows it", async () => {
+  currentMockUserId = "vault-mixed-user";
+  contextForTest = { tier2: "18plus_estimated" };
+  await addViaRoute("vault-game-gloomwood-night");
+  await addViaRoute("book-manga-flamewing-vol1");
+  const { POST } = await import("@/app/api/checkout/confirm/route");
+  const res = await POST();
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).order.items.length, 2);
+});
+
+test("no outcome, age or estimate reaches the console on refusal", async () => {
+  currentMockUserId = "vault-log-user";
+  contextForTest = { tier2: "18plus_estimated" };
+  await addViaRoute("vault-game-gloomwood-night");
+  contextForTest = {};
+  const spy = mock.method(console, "log", () => {});
+  const warn = mock.method(console, "warn", () => {});
+  const { POST } = await import("@/app/api/checkout/confirm/route");
+  await POST();
+  const logged = JSON.stringify([...spy.mock.calls, ...warn.mock.calls].map((c) => c.arguments));
+  spy.mock.restore();
+  warn.mock.restore();
+  assert.doesNotMatch(logged, /not_of_age|inconclusive|estimat|18plus_/);
 });

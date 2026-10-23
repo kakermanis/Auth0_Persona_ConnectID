@@ -7,7 +7,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { getCatalogItem } from "@/lib/store/catalog";
+import { getCatalogItem, isVaultItem } from "@/lib/store/catalog";
 import { buildVerificationContext } from "@/lib/auth/verificationContext";
 
 export async function GET(
@@ -15,10 +15,12 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const assurance = buildVerificationContext();
+  const assurance = await buildVerificationContext();
   const item = getCatalogItem(id, assurance);
 
-  if (!item) {
+  // The public catalog API serves the STORE collection only: Vault items are
+  // reachable through the guarded /vault pages and the cart path, never here.
+  if (!item || isVaultItem(item)) {
     // Deliberately identical response whether the id doesn't exist or
     // exists but is gated above what `assurance` allows — see
     // getCatalogItem's doc comment in catalog.ts for why.

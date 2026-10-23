@@ -24,7 +24,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { getCatalogItem } from "@/lib/store/catalog";
+import { getCatalogItem, findItemsForContext } from "@/lib/store/catalog";
 import { addToCart, getCart } from "@/lib/store/carts";
 import { buildVerificationContext } from "@/lib/auth/verificationContext";
 import { resolveUserId } from "@/lib/auth/session";
@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
 
   // The one required gate: resolve the item through catalog.ts with a
   // server-built VerificationContext. No alternate path adds by id alone.
-  const assurance = buildVerificationContext();
+  const assurance = await buildVerificationContext(findItemsForContext([catalogItemId]));
   const catalogItem = getCatalogItem(catalogItemId, assurance);
 
   if (!catalogItem) {
@@ -90,6 +90,11 @@ export async function POST(request: NextRequest) {
     price: catalogItem.price,
     quantity,
     addedAt: new Date().toISOString(),
+    // Display-only snapshots for the cart and payment views; never proof of
+    // eligibility (createOrder re-checks every line).
+    minVerification: catalogItem.minVerification,
+    rating: catalogItem.rating,
+    contentAdvisory: catalogItem.contentAdvisory,
   };
 
   const updatedCart = addToCart(userId, cartItem);

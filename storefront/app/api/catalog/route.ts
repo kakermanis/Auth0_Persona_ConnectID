@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
   // here — see file header. The only query param this route honors is `q`,
   // a free-text search string with no bearing on tier filtering.
   const query = request.nextUrl.searchParams.get("q");
-  const assurance = buildVerificationContext();
+  const assurance = await buildVerificationContext();
 
   const items =
     query !== null && query.trim() !== ""

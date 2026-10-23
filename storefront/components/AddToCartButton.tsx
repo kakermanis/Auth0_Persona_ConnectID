@@ -16,7 +16,14 @@ import { useCart } from "@/lib/useCart";
  * succeeds, the "Add to cart" button disappears and is replaced with
  * "Resume Shopping" (-> /catalog) and "Check out" (-> /cart) options.
  */
-export function AddToCartButton({ catalogItemId }: { catalogItemId: string }) {
+export function AddToCartButton({
+  catalogItemId,
+  resumePath = "/catalog",
+}: {
+  catalogItemId: string;
+  /** Where "Resume Shopping" goes: /catalog for the store, /vault for the Vault. */
+  resumePath?: string;
+}) {
   const [status, setStatus] = useState<"idle" | "adding" | "added" | "error">("idle");
   const { addToCart } = useCart();
 
@@ -34,7 +41,7 @@ export function AddToCartButton({ catalogItemId }: { catalogItemId: string }) {
     return (
       <div className="mt-6 flex items-center gap-3">
         <Link
-          href="/catalog"
+          href={resumePath}
           className="rounded border border-foreground px-4 py-2 font-medium"
         >
           Resume Shopping

@@ -20,10 +20,12 @@ import assert from "node:assert/strict";
 // buildVerificationContext always returns {} in Slice 1b (no real claims
 // exist yet) — mocking it here still proves the route calls it rather
 // than reading a tier value from the request itself.
+let contextForTest: { tier2?: string } = {};
+
 before(() => {
   mock.module("@/lib/auth/verificationContext", {
     namedExports: {
-      buildVerificationContext: () => ({}),
+      buildVerificationContext: async () => contextForTest,
     },
   });
 });
@@ -78,4 +80,28 @@ test("GET /api/catalog?q= applies the same Tier-0 filter as the plain listing (s
   for (const item of body.items) {
     assert.ok(item.minVerification === undefined || item.minVerification === "none");
   }
+});
+
+
+// ---- the public catalog API never returns Vault items, even for a verified 18+ caller ----
+
+test("GET /api/catalog (list and search) never returns a Vault item, with a Vault-level context", async () => {
+  contextForTest = { tier2: "18plus_verified" };
+  const { GET } = await import("@/app/api/catalog/route");
+  const { NextRequest } = await import("next/server");
+  for (const url of ["http://localhost/api/catalog", "http://localhost/api/catalog?q=Gloomwood", "http://localhost/api/catalog?q=Likely"]) {
+    const res = await GET(new NextRequest(url));
+    const body = await res.json();
+    assert.equal(body.items.some((i: { id: string }) => i.id.startsWith("vault-")), false, url);
+    assert.equal(body.items.some((i: { rating?: string }) => i.rating !== undefined), false, url);
+  }
+});
+
+test("GET /api/catalog/[id] for a Vault id is 404 (the cart path resolves Vault ids; the public API does not serve them)", async () => {
+  contextForTest = { tier2: "18plus_verified" };
+  const { GET } = await import("@/app/api/catalog/[id]/route");
+  const res = await GET(new Request("http://localhost/api/catalog/vault-game-gloomwood-night"), {
+    params: Promise.resolve({ id: "vault-game-gloomwood-night" }),
+  });
+  assert.equal(res.status, 404);
 });

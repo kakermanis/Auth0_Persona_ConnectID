@@ -21,7 +21,8 @@
  */
 
 import { NextResponse } from "next/server";
-import { createOrder, EmptyCartError } from "@/lib/store/orders";
+import { createOrder, EmptyCartError, OrderNotAllowedError } from "@/lib/store/orders";
+import { buildVerificationContext } from "@/lib/auth/verificationContext";
 import { resolveUserId } from "@/lib/auth/session";
 
 export async function POST() {
@@ -31,11 +32,17 @@ export async function POST() {
   }
 
   try {
-    const order = createOrder(userId);
+    // createOrder re-checks EVERY line with a fresh, server-built context.
+    const order = await createOrder(userId, buildVerificationContext);
     return NextResponse.json({ order }, { status: 201 });
   } catch (err) {
     if (err instanceof EmptyCartError) {
       return NextResponse.json({ error: "Your cart is empty." }, { status: 400 });
+    }
+    if (err instanceof OrderNotAllowedError) {
+      // Neutral refusal: no age, estimate, outcome or reason. /vault serves
+      // the interstitial for anyone who needs to (re)check access.
+      return NextResponse.json({ error: err.message, redirectTo: "/vault" }, { status: 403 });
     }
     throw err;
   }

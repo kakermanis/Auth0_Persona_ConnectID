@@ -14,10 +14,10 @@
 
 import { listCatalogItems } from "@/lib/store/catalog";
 import { buildVerificationContext } from "@/lib/auth/verificationContext";
-import { CatalogCard } from "./CatalogCard";
+import { ProductCard } from "@/components/ProductCard";
 
-export default function CatalogPage() {
-  const assurance = buildVerificationContext();
+export default async function CatalogPage() {
+  const assurance = await buildVerificationContext();
   const items = listCatalogItems(assurance);
 
   return (
@@ -31,7 +31,7 @@ export default function CatalogPage() {
       ) : (
         <ul className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
           {items.map((item) => (
-            <CatalogCard key={item.id} item={item} />
+            <ProductCard key={item.id} item={item} basePath="/catalog" />
           ))}
         </ul>
       )}

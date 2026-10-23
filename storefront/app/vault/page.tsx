@@ -1,30 +1,49 @@
 /**
  * storefront/app/vault/page.tsx
  *
- * Tier 2 Collector's Vault (18+), gated like /community: the guard
+ * Tier 2 Collector's Vault catalogue (18+), gated like /community: the guard
  * (lib/auth/session.ts#resolveVerification("18plus")) reads the Vault
  * audience token's osa/claims for the level in VAULT_MIN_LEVEL config.
  * Missing or invalid VAULT_MIN_LEVEL fails closed (unavailable page).
- * Rendering is shared with /community: components/GatedAreaPage.tsx.
  *
- * The interstitial intro is compliance-drafted Part 9 (s 108) wording;
- * see the comment above introText.
+ * Vault data is read ONLY inside the verified branch of renderGatedArea
+ * (docs/slice3b-design-note.md Decision 3). Cards are the shared
+ * components/ProductCard.tsx with base path /vault. Interstitial copy and
+ * the once-per-page demo notice live in ./vaultCopy.ts.
  */
-import { renderGatedArea, type GatedAreaCopy } from "@/components/GatedAreaPage";
+import { renderGatedArea } from "@/components/GatedAreaPage";
+import { ProductCard } from "@/components/ProductCard";
+import { listVaultItems, vaultItemsUnfiltered } from "@/lib/store/catalog";
+import { buildVerificationContext } from "@/lib/auth/verificationContext";
+import { VAULT_COPY, VAULT_DEMO_NOTICE } from "@/app/vault/vaultCopy";
 
-const COPY: GatedAreaCopy = {
-  areaName: "Collector's Vault",
-  minAge: 18,
-  contentText:
-    "You now have access to the Vault. Vault content is coming in a future update.",
-  interstitialHeading: "Age check needed for the Collector's Vault",
-  // Compliance-drafted wording (osa-compliance-specialist), awaiting the
-  // product owner's legal review. The "must be behind an age check" claim
-  // rests on the Act summary section 3.2 (Part 9, s 108).
-  introText:
-    "The Collector's Vault contains material that Australian online safety law treats as restricted to adults (material that is, or is likely to be, rated R18+ or similar). Under Part 9 of the Online Safety Act 2021, access to this kind of material must be behind an age check, so that people under 18 cannot get in. That is why we ask. To enter, we need to check that you are 18 or older. You do not have to: you can decline and keep browsing the rest of the store.",
-};
+async function renderVault() {
+  // The context is built from the guard for the Vault threshold; the items
+  // are then listed through the same label gate as everywhere else.
+  const context = await buildVerificationContext(vaultItemsUnfiltered());
+  const items = listVaultItems(context);
+  console.log(`[debug] vault grid: items=${items.length}`);
+  return (
+    <main className="mx-auto max-w-5xl p-8">
+      <header className="mb-8">
+        <h1 className="text-3xl font-semibold">{VAULT_COPY.areaName}</h1>
+        <p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>
+          {VAULT_DEMO_NOTICE}
+        </p>
+      </header>
+      {items.length === 0 ? (
+        <p>No items available.</p>
+      ) : (
+        <ul className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
+          {items.map((item) => (
+            <ProductCard key={item.id} item={item} basePath="/vault" />
+          ))}
+        </ul>
+      )}
+    </main>
+  );
+}
 
 export default async function VaultPage() {
-  return renderGatedArea("18plus", COPY);
+  return renderGatedArea("18plus", VAULT_COPY, renderVault);
 }

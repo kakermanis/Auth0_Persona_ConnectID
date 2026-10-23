@@ -20,6 +20,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CartItem } from "@/lib/store/types";
+import { CartLineBadge } from "@/components/ContentBadge";
 
 type LoadState = "loading" | "unauthenticated" | "loaded" | "empty" | "error";
 type ConfirmState = "idle" | "confirming" | "confirmed" | "error";
@@ -28,6 +29,7 @@ export function PaymentView() {
   const [items, setItems] = useState<CartItem[]>([]);
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [confirmState, setConfirmState] = useState<ConfirmState>("idle");
+  const [refusal, setRefusal] = useState<{ message: string; redirectTo: string } | null>(null);
   const [order, setOrder] = useState<{ orderId: string; total: number } | null>(null);
   const router = useRouter();
 
@@ -63,6 +65,12 @@ export function PaymentView() {
     const res = await fetch("/api/checkout/confirm", { method: "POST" });
     if (res.status === 401) {
       router.push(`/auth/login?returnTo=${encodeURIComponent(window.location.pathname)}`);
+      return;
+    }
+    if (res.status === 403) {
+      const refusal = await res.json();
+      setRefusal({ message: String(refusal.error), redirectTo: String(refusal.redirectTo ?? "/vault") });
+      setConfirmState("error");
       return;
     }
     if (!res.ok) {
@@ -120,9 +128,12 @@ export function PaymentView() {
       <ul className="flex flex-col gap-2 text-sm">
         {items.map((item, idx) => (
           <li key={`${item.catalogItemId}-${idx}`} className="flex justify-between">
-            <span>
-              {item.name} &times; {item.quantity}
-            </span>
+            <div>
+              <span>
+                {item.name} &times; {item.quantity}
+              </span>
+              <CartLineBadge item={item} />
+            </div>
             <span>${(item.price * item.quantity).toFixed(2)}</span>
           </li>
         ))}
@@ -136,7 +147,15 @@ export function PaymentView() {
       >
         {confirmState === "confirming" ? "Confirming..." : "Confirm Payment"}
       </button>
-      {confirmState === "error" && (
+      {confirmState === "error" && refusal !== null && (
+        <p className="mt-3 text-sm">
+          {refusal.message}{" "}
+          <Link href={refusal.redirectTo} className="underline">
+            Go to the Vault
+          </Link>
+        </p>
+      )}
+      {confirmState === "error" && refusal === null && (
         <p className="mt-3 text-sm" style={{ color: "var(--accent-crimson)" }}>
           Payment confirmation failed. Please try again.
         </p>

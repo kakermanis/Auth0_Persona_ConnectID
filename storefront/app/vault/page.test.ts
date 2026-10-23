@@ -4,12 +4,20 @@
  */
 import { test, mock, before } from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 let mockResult: unknown = { status: "unauthenticated" };
 let guardCalls: string[] = [];
 
 before(() => {
+  mock.module("next/image.js", {
+    defaultExport: (props: { src: string; alt: string }) => createElement("img", { src: props.src, alt: props.alt }),
+  });
+  mock.module("@/lib/useCart", { namedExports: { useCart: () => ({ addToCart: async () => {} }) } });
+  mock.module("@/lib/auth/verificationContext", {
+    namedExports: { buildVerificationContext: async () => ({ tier2: "18plus_estimated" }) },
+  });
   mock.module("@/lib/auth/session", {
     namedExports: {
       resolveVerification: async (t: string) => {
@@ -40,14 +48,12 @@ test("guard is invoked for the 18plus threshold", async () => {
   assert.deepEqual(guardCalls, ["18plus"]);
 });
 
-test("verified: neutral placeholder, no login link, no 18+ verified claim", async () => {
+test("verified: the Vault catalogue renders (no placeholder), no login link, no Persona text", async () => {
   const html = await render({ status: "verified" });
   assert.match(html, /Collector's Vault/);
-  assert.match(html, /you now have access/i);
-  assert.match(html, /future update/i);
-  assert.ok(hrefs(html).includes("/catalog"));
+  assert.equal((html.match(/>R18\+</g) ?? []).length, 8);
   assert.equal(hrefs(html).some((h) => h.startsWith(LOGIN_PREFIX)), false);
-  assert.doesNotMatch(html, /18\+ verified|Persona/);
+  assert.doesNotMatch(html, /Persona|future update/);
 });
 
 for (const [name, result] of [
@@ -60,7 +66,8 @@ for (const [name, result] of [
     assert.doesNotMatch(html, /\b16\b|Part 4A|Community Lounge/);
     assert.match(html, /Persona/);
     assert.match(html, /destroy/i);
-    assert.match(html, /decline/i);
+    // The decline path is the equal-weight "Go back to the storefront" action beside "Agree and proceed".
+    assert.match(html, /Go back to the storefront/);
     assert.deepEqual(
       [...html.matchAll(/<li data-method="([a-z_]+)"/g)].map((m) => m[1]),
       ["selfie", "connectid", "government_id"],
@@ -100,9 +107,9 @@ test("config_error (VAULT_MIN_LEVEL missing): unavailable page, no login path", 
 });
 
 const VAULT_INTRO =
-  "The Collector's Vault contains material that Australian online safety law treats as restricted to adults (material that is, or is likely to be, rated R18+ or similar). Under Part 9 of the Online Safety Act 2021, access to this kind of material must be behind an age check, so that people under 18 cannot get in. That is why we ask. To enter, we need to check that you are 18 or older. You do not have to: you can decline and keep browsing the rest of the store.";
+  "The Collector's Vault sells products that are rated, or likely to be rated, R18+ under the Australian Classification scheme, for example for strong violence, horror or mature themes. This is Class 2 material under Part 9 of the Online Safety Act 2021, and access is restricted to adults.";
 
-test("interstitial intro is the compliance-drafted Part 9 wording, exactly, with no 16 / Part 4A / punitive wording", async () => {
+test("interstitial intro is the confirmed Vault wording, exactly, with no 16 / Part 4A / punitive wording", async () => {
   const html = await render({ status: "unauthenticated" });
   assert.ok(html.includes(VAULT_INTRO));
   assert.match(html, /Part 9/);
@@ -110,8 +117,7 @@ test("interstitial intro is the compliance-drafted Part 9 wording, exactly, with
   assert.match(html, /Age check needed for the Collector's Vault/);
 });
 
-test("verified vault content makes no level, method or age claim", async () => {
+test("verified vault content never calls a selfie result verified or claims a level or method", async () => {
   const html = await render({ status: "verified" });
-  assert.ok(html.includes("You now have access to the Vault. Vault content is coming in a future update."));
-  assert.doesNotMatch(html, /verified|estimate|selfie|\b18\b/i);
+  assert.doesNotMatch(html, /verified|estimate|selfie|Persona/i);
 });

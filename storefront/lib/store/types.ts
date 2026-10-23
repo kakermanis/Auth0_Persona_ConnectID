@@ -26,6 +26,7 @@ export type MinVerificationLabel =
   | "none"
   | "16plus_estimated"
   | "16plus_verified"
+  | "18plus_estimated"
   | "18plus_verified";
 
 /**
@@ -61,6 +62,10 @@ export interface CatalogItem {
    * .svg, .jpg, etc. — always read the actual value, never hardcode one).
    */
   imageUrl: string;
+  /** Vault items only: the classification badge, always "R18+" (docs/slice3b-design-note.md). */
+  rating?: string;
+  /** Vault items only: a content (never audience-age) advisory, semicolon-separated closed phrases. */
+  contentAdvisory?: string;
 }
 
 /**
@@ -72,7 +77,7 @@ export interface CatalogItem {
  */
 export interface VerificationContext {
   tier1?: "16plus_estimated" | "16plus_verified";
-  tier2?: "18plus_verified";
+  tier2?: "18plus_estimated" | "18plus_verified";
 }
 
 /**
@@ -86,6 +91,14 @@ export interface CartItem {
   price: number;
   quantity: number;
   addedAt: string; // ISO timestamp
+  /**
+   * Display-only snapshots of the item's label, rating and advisory, so the
+   * cart and payment views can show the 18+ badge without a second lookup.
+   * NEVER proof of eligibility: createOrder re-checks every line afresh.
+   */
+  minVerification?: string;
+  rating?: string;
+  contentAdvisory?: string;
 }
 
 /**
