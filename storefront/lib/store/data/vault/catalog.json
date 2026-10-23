@@ -1,0 +1,90 @@
+[
+  {
+    "id": "vault-anime-hollowbell-box",
+    "name": "Hollowbell Asylum: Complete Series Box Set",
+    "description": "Likely R18+. A bleak gothic horror series about a night-shift archivist trapped in a haunted bell tower, remastered on Blu-ray with four art cards and a cloth-bound episode guide. Dread-heavy atmosphere throughout.",
+    "price": 89.95,
+    "category": "anime-box-sets",
+    "minVerification": "18plus_estimated",
+    "imageUrl": "/images/vault/anime-hollowbell-box.png",
+    "rating": "R18+",
+    "contentAdvisory": "High-impact horror themes; strong fantasy violence"
+  },
+  {
+    "id": "vault-anime-ashen-crown-box",
+    "name": "The Ashen Crown War: Collector's Box",
+    "description": "Likely R18+. A grim dark-fantasy war saga across two kingdoms, 26 episodes on Blu-ray in a lacquered slipcase with a map poster. Battle sequences are graphic and sustained, and the tone is unrelentingly bleak.",
+    "price": 119.0,
+    "category": "anime-box-sets",
+    "minVerification": "18plus_estimated",
+    "imageUrl": "/images/vault/anime-ashen-crown-box.png",
+    "rating": "R18+",
+    "contentAdvisory": "High-impact fantasy violence; war themes"
+  },
+  {
+    "id": "vault-manga-nightlantern-vol1",
+    "name": "Nightlantern Detective, Vol. 1 (Slipcase Edition)",
+    "description": "Likely R18+. A mature seinen crime-horror manga about a lantern-carrying investigator hunting a spirit in a rain-soaked port town. Slipcase edition with a fold-out cover.",
+    "price": 34.95,
+    "category": "manga",
+    "minVerification": "18plus_estimated",
+    "imageUrl": "/images/vault/manga-nightlantern-vol1.png",
+    "rating": "R18+",
+    "contentAdvisory": "Strong horror themes; crime violence"
+  },
+  {
+    "id": "vault-manga-thornveil-omnibus",
+    "name": "Thornveil Saga Omnibus",
+    "description": "Likely R18+. Three volumes of a bleak fantasy epic about a cursed forest and the knights sent to cross it. Heavy themes of loss and betrayal, hardcover omnibus with colour plates.",
+    "price": 52.0,
+    "category": "manga",
+    "minVerification": "18plus_estimated",
+    "imageUrl": "/images/vault/manga-thornveil-omnibus.png",
+    "rating": "R18+",
+    "contentAdvisory": "Strong fantasy violence; mature themes"
+  },
+  {
+    "id": "vault-artbook-gloomwood-creatures",
+    "name": "Gloomwood Bestiary: Creature Designs",
+    "description": "Likely R18+. A hardcover artbook of eerie creature concept art, monster sketches and gothic environment paintings from the Gloomwood horror game series. Cover and packaging artwork only.",
+    "price": 64.0,
+    "category": "art-books",
+    "minVerification": "18plus_estimated",
+    "imageUrl": "/images/vault/artbook-gloomwood-creatures.png",
+    "rating": "R18+",
+    "contentAdvisory": "Strong horror imagery; dark themes"
+  },
+  {
+    "id": "vault-artbook-ashen-crown",
+    "name": "The Art of the Ashen Crown War",
+    "description": "Likely R18+. Concept art, armour studies and battlefield paintings from the Ashen Crown anime. 260 pages with director commentary on staging grim, large-scale conflict.",
+    "price": 58.0,
+    "category": "art-books",
+    "minVerification": "18plus_estimated",
+    "imageUrl": "/images/vault/artbook-ashen-crown.png",
+    "rating": "R18+",
+    "contentAdvisory": "High-impact fantasy war imagery; mature themes"
+  },
+  {
+    "id": "vault-game-gloomwood-night",
+    "name": "Gloomwood: Long Night, Collector's Edition",
+    "description": "Likely R18+. Physical collector's edition of a survival-horror action game set in a haunted woodland, with steelbook case, soundtrack CD and a printed field journal. Tense and frightening throughout.",
+    "price": 109.0,
+    "category": "games",
+    "minVerification": "18plus_estimated",
+    "imageUrl": "/images/vault/game-gloomwood-night.png",
+    "rating": "R18+",
+    "contentAdvisory": "High-impact horror themes; strong fantasy violence"
+  },
+  {
+    "id": "vault-game-bladesong-requiem",
+    "name": "Bladesong Requiem, Physical Edition",
+    "description": "Likely R18+. A hard-edged action RPG of duels and dark fantasy politics, boxed edition with a lore booklet and a map of the Hollow Coast. For players who like their fantasy grim and unrelenting.",
+    "price": 79.95,
+    "category": "games",
+    "minVerification": "18plus_estimated",
+    "imageUrl": "/images/vault/game-bladesong-requiem.png",
+    "rating": "R18+",
+    "contentAdvisory": "High-impact fantasy violence; strong language; mature themes"
+  }
+]
