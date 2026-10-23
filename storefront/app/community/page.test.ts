@@ -42,9 +42,10 @@ test("guard is invoked for the 16plus threshold", async () => {
   assert.deepEqual(guardCalls, ["16plus"]);
 });
 
-test("(a) verified: generic access page, no feed UI, no interstitial or login link", async () => {
+test("(a) verified: the feed renders (stage 2b), with no interstitial or login link", async () => {
   const html = await render({ status: "verified" });
-  assert.match(html, /you now have access to the community/i);
+  assert.match(html, /Community Lounge/);
+  assert.match(html, /data-post="p1"/);
   assert.equal(hrefs(html).some((h) => h.startsWith(LOGIN_PREFIX)), false);
   assert.doesNotMatch(html, /Persona/);
 });

@@ -12,8 +12,8 @@
  * audience access token and checks aud + scope + osa/claims['16plus_estimated'].
  *
  * Presentations (lib/auth/gatedPage.ts#selectGatedPage):
- *   - content: verified -> generic "you now have access" page. No
- *     social-feed UI (Slice 2b).
+ *   - content: verified -> the mock feed (docs/slice2b-design-note.md);
+ *     posts are read only inside the verified branch.
  *   - interstitial (page (i)): unauthenticated or level not held -> plain-
  *     language Online Safety Act explanation and per-method disclosure.
  *     No auto-redirect: the only route to Auth0/Persona is the user's click
@@ -32,18 +32,29 @@
  *
  * Rendering is shared with /vault: components/GatedAreaPage.tsx.
  */
-import { renderGatedArea, type GatedAreaCopy } from "@/components/GatedAreaPage";
+import { renderGatedArea } from "@/components/GatedAreaPage";
+import { COMMUNITY_COPY as COPY } from "@/app/community/communityCopy";
+import { listPosts } from "@/lib/community/posts";
+import { PostTile } from "@/components/community/PostTile";
+import { DemoStatement } from "@/components/community/DemoStatement";
 
-const COPY: GatedAreaCopy = {
-  areaName: "Community Lounge",
-  minAge: 16,
-  contentText:
-    "You now have access to the community. Lounge content is coming in a future update.",
-  interstitialHeading: "Age check needed for the Community Lounge",
-  introText:
-    "Under Australia's Online Safety Act 2021 (Part 4A), social media services like the Community Lounge must take reasonable steps to stop people under 16 from having an account. To join, we need to check that you are 16 or older. You do not have to: you can decline and keep browsing the rest of the store.",
-};
+/** The feed. Posts are read ONLY here, after the guard says verified. */
+function renderFeed() {
+  const posts = listPosts();
+  console.log(`[debug] community feed: posts=${posts.length}`);
+  return (
+    <main className="mx-auto max-w-2xl space-y-4 p-4 sm:p-8">
+      <h1 className="text-3xl font-semibold">{COPY.areaName}</h1>
+      <DemoStatement />
+      <div className="space-y-4">
+        {posts.map((post) => (
+          <PostTile key={post.id} post={post} />
+        ))}
+      </div>
+    </main>
+  );
+}
 
 export default async function CommunityPage() {
-  return renderGatedArea("16plus", COPY);
+  return renderGatedArea("16plus", COPY, renderFeed);
 }

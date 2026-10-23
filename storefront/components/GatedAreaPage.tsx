@@ -10,6 +10,7 @@
  * route to Auth0/Persona is the user's click on "Agree and proceed", which
  * goes to the SDK's /auth/login (lib/auth/gatedPage.ts).
  */
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { resolveVerification } from "@/lib/auth/session";
 import { selectGatedPage, buildStepUpLoginHref } from "@/lib/auth/gatedPage";
@@ -23,24 +24,28 @@ export interface GatedAreaCopy {
   areaName: string;
   /** Minimum age in the interstitial copy, e.g. 16. */
   minAge: number;
-  /** Verified-page paragraph. Must not claim a specific verified level. */
-  contentText: string;
   /** Interstitial heading. */
   interstitialHeading: string;
   /** Interstitial opening paragraph (statutory reason and decline option). */
   introText: string;
 }
 
-function ContentPage({ copy }: { copy: GatedAreaCopy }) {
-  return (
-    <main className="mx-auto max-w-2xl p-8 text-center">
-      <h1 className="text-3xl font-semibold">{copy.areaName}</h1>
-      <p className="mt-4 text-[var(--text-secondary)]">{copy.contentText}</p>
-      <Link href="/catalog" className="mt-6 inline-block text-sm underline">
-        &larr; Back to catalog
-      </Link>
-    </main>
-  );
+/** Renders the verified-only content; called ONLY when the guard says verified. */
+export type GatedContent = () => ReactNode | Promise<ReactNode>;
+
+/** Static verified placeholder page, used by areas that have no content yet. */
+export function placeholderContent(areaName: string, text: string): GatedContent {
+  return function renderPlaceholder() {
+    return (
+      <main className="mx-auto max-w-2xl p-8 text-center">
+        <h1 className="text-3xl font-semibold">{areaName}</h1>
+        <p className="mt-4 text-[var(--text-secondary)]">{text}</p>
+        <Link href="/catalog" className="mt-6 inline-block text-sm underline">
+          &larr; Back to catalog
+        </Link>
+      </main>
+    );
+  };
 }
 
 function UnavailablePage({ copy }: { copy: GatedAreaCopy }) {
@@ -125,14 +130,15 @@ function InterstitialPage(props: { copy: GatedAreaCopy; loginHref: string; isRet
   );
 }
 
-export async function renderGatedArea(threshold: Threshold, copy: GatedAreaCopy) {
+export async function renderGatedArea(threshold: Threshold, copy: GatedAreaCopy, content: GatedContent) {
   // DEBUG trail (remove before production): threshold and page only.
   console.log(`[debug] gatedArea: entry threshold=${threshold}`);
   const result = await resolveVerification(threshold);
   const page = selectGatedPage(result);
 
   if (page === "content") {
-    return <ContentPage copy={copy} />;
+    // Gated data is read ONLY here, after the guard says verified.
+    return content();
   }
   if (page === "unavailable") {
     return <UnavailablePage copy={copy} />;
