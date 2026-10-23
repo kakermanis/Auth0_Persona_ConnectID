@@ -157,6 +157,12 @@ Any UI that displays identity or token facts (the Identity Inspector) is informa
 
 *Decided in: [`slice2a-design-note.md` § Decisions → 8](slice2a-design-note.md#8-identity-inspector-informational-cached-only-server-projected-token-view).*
 
+### 12. Gated content is read only after the guard passes, and has no public data API
+
+Content behind a gated route (Community posts, Vault products) is loaded by the server component only inside the guard's verified branch, from a server-side file, with no separate data route to guard twice. Gated catalog items are kept out of the public catalog by collection, and purchase of a gated item is re-checked on the server at cart-add and at order creation, never by hiding UI.
+
+*Decided in: [`slice2b-design-note.md`](slice2b-design-note.md) and [`slice3b-design-note.md`](slice3b-design-note.md).*
+
 ## Status by Component
 
 | Component | Status | Slice |
