@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-test-module-mocks --import=./test-support/register-alias-loader.mjs --test lib/store/*.test.ts lib/auth/*.test.ts components/*.test.ts app/community/*.test.ts app/vault/*.test.ts app/api/*/route.test.ts app/api/*/*/route.test.ts",
+    "test": "node --experimental-test-module-mocks --import=./test-support/register-alias-loader.mjs --test lib/store/*.test.ts lib/auth/*.test.ts lib/community/*.test.ts components/*.test.ts components/community/*.test.ts app/community/*.test.ts scripts/*.test.mjs app/vault/*.test.ts app/api/*/route.test.ts app/api/*/*/route.test.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {
@@ -24,6 +24,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.3.5",
+    "sharp": "^0.35.4",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

@@ -67,7 +67,7 @@ export async function resolve(specifier, context, nextResolve) {
   // plain `node --test` (no bundler) needs the explicit ".js" extension.
   // This rewrite is test-tooling-only — it does not affect the actual
   // Next.js app, which never goes through this loader.
-  if (specifier === "next/server" || specifier === "next/link") {
+  if (specifier === "next/server" || specifier === "next/link" || specifier === "next/navigation" || specifier === "next/image") {
     return nextResolve(specifier + ".js", context);
   }
   return nextResolve(specifier, context);
