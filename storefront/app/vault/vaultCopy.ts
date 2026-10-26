@@ -16,4 +16,4 @@ export const VAULT_COPY: GatedAreaCopy = {
 };
 
 /** Shown once on the Vault page, not on each card. */
-export const VAULT_DEMO_NOTICE = "Titles here are invented for this demonstration and are not officially classified.";
+export const VAULT_DEMO_NOTICE = "";
