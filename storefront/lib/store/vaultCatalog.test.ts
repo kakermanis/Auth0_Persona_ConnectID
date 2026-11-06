@@ -1,8 +1,9 @@
 /**
- * Tests for the Vault catalog collection and its content rule
- * (docs/slice3b-design-note.md Decisions 2 and 3, Tests 1, 2 and 6).
+ * Tests for the Vault catalog collection: loading, separation from the store,
+ * and the gate (docs/slice3b-design-note.md Decisions 2 and 3, Tests 1 and 2).
+ * The loader does not validate Vault content; see the design note.
  */
-import { test, afterEach } from "node:test";
+import { test, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
@@ -12,7 +13,6 @@ import {
   searchCatalog,
   getCatalogItem,
   listVaultItems,
-  CONTENT_ADVISORY_PHRASES,
   __setVaultCatalogPathForTests,
   __resetCatalogPathForTests,
 } from "./catalog.ts";
@@ -43,7 +43,7 @@ const raw = JSON.parse(readFileSync(VAULT_JSON, "utf8")) as Record<string, unkno
 test("the store collection never contains a vault- item, for any context, in list or search", () => {
   for (const context of ALL_CLAIMS) {
     assert.equal(listCatalogItems(context).some((i) => i.id.startsWith("vault-")), false);
-    assert.equal(searchCatalog("Likely R18+", context).length, 0);
+    assert.equal(searchCatalog("Hollowbell", context).length, 0);
     assert.equal(searchCatalog("Gloomwood", context).some((i) => i.id.startsWith("vault-")), false);
   }
 });
@@ -63,9 +63,16 @@ test("listVaultItems returns the 8 items only at the Vault minimum, none otherwi
   assert.equal(listVaultItems({ tier2: "18plus_estimated" }).length, 8);
 });
 
-test("the Vault items expose rating and contentAdvisory; store items never do", () => {
+test("the Vault items are served exactly as authored in the file; store items never carry rating or contentAdvisory", () => {
   const vault = listVaultItems({ tier2: "18plus_estimated" });
-  assert.ok(vault.every((i) => i.rating === "R18+" && typeof i.contentAdvisory === "string" && i.contentAdvisory.length > 0));
+  assert.equal(vault.length, raw.length);
+  for (const authored of raw) {
+    const served = vault.find((i) => i.id === authored.id);
+    assert.ok(served, String(authored.id));
+    assert.equal(served.rating, authored.rating, String(authored.id));
+    assert.equal(served.contentAdvisory, authored.contentAdvisory, String(authored.id));
+    assert.equal(served.description, authored.description, String(authored.id));
+  }
   assert.ok(listCatalogItems({}).every((i) => i.rating === undefined && i.contentAdvisory === undefined));
 });
 
@@ -84,40 +91,86 @@ test("every Vault imageUrl exists on disk under public/", () => {
   }
 });
 
-// ---- content rule ----
+// ---- loading ----
 
-test("content rule: rating R18+, closed-vocabulary advisory, descriptions begin 'Likely R18+.'", () => {
-  for (const item of raw) {
-    assert.equal(item.rating, "R18+", String(item.id));
-    assert.match(String(item.description), /^Likely R18\+\./, String(item.id));
-    const parts = String(item.contentAdvisory).split(";").map((p) => p.trim());
-    assert.ok(parts.length > 0);
-    for (const part of parts) {
-      assert.equal(CONTENT_ADVISORY_PHRASES.includes(part.toLowerCase()), true, `${item.id}: "${part}"`);
-    }
-  }
-});
-
-test("content rule: the loader rejects a bad rating, advisory phrase, or description (fails loudly)", () => {
+test("the loader does not validate Vault content: any rating, description or advisory (or none) is served as authored", () => {
   const good = raw[0];
-  const bad: [string, unknown][] = [
-    ["rating", { ...good, rating: "MA15+" }],
-    ["advisory phrase", { ...good, contentAdvisory: "Strong horror imagery; sexual themes" }],
-    ["missing advisory", { ...good, contentAdvisory: "" }],
-    ["description prefix", { ...good, description: "Rated R18+. Something." }],
-    ["id prefix", { ...good, id: "game-x" }],
-    ["missing imageUrl", { ...good, imageUrl: undefined }],
-    ["wrong label", { ...good, minVerification: "none" }],
+  const freeform: [string, Record<string, unknown>][] = [
+    ["other rating", { ...good, rating: "MA15+" }],
+    ["no rating", { ...good, rating: undefined }],
+    ["description with no prefix", { ...good, description: "Rated R18+. Something." }],
+    ["empty description", { ...good, description: "" }],
+    ["no advisory", { ...good, contentAdvisory: undefined }],
+    ["any advisory text", { ...good, contentAdvisory: "Anything at all; in any wording" }],
+    ["no imageUrl", { ...good, imageUrl: undefined }],
   ];
-  for (const [label, item] of bad) {
+  for (const [label, item] of freeform) {
     __setVaultCatalogPathForTests(vaultFixture([item]));
-    assert.throws(() => listVaultItems({ tier2: "18plus_estimated" }), /vault catalog/i, label);
+    const served = listVaultItems({ tier2: "18plus_estimated" });
+    assert.equal(served.length, 1, label);
+    assert.equal(served[0].id, good.id, label);
+    assert.equal(served[0].rating, item.rating, label);
+    assert.equal(served[0].description, item.description, label);
+    assert.equal(served[0].contentAdvisory, item.contentAdvisory, label);
   }
-  __setVaultCatalogPathForTests(vaultFixture([good]));
-  assert.equal(listVaultItems({ tier2: "18plus_estimated" }).length, 1);
 });
 
-test("content rule: a missing or malformed vault file fails loudly", () => {
+test("a bad item is skipped with an error log and the remaining items still load", () => {
+  const good = raw[0];
+  const other = raw[1];
+  const bad: [string, unknown, RegExp][] = [
+    ["not an object", "SECRET-VALUE", /item 1 is not an object/],
+    ["id prefix", { ...good, id: "game-x", name: "SECRET-VALUE" }, /item 1 \(game-x\) id must start with vault-/],
+    ["missing id", { ...good, id: undefined, name: "SECRET-VALUE" }, /item 1 id is missing or not a string/],
+    ["no label", { ...good, id: "vault-no-label", minVerification: undefined, name: "SECRET-VALUE" }, /item 1 \(vault-no-label\) minVerification must be an 18plus label/],
+    ["wrong label", { ...good, id: "vault-wrong-label", minVerification: "none", name: "SECRET-VALUE" }, /item 1 \(vault-wrong-label\) minVerification must be an 18plus label/],
+  ];
+  for (const [label, item, expected] of bad) {
+    const errorLog = mock.method(console, "error", () => {});
+    __setVaultCatalogPathForTests(vaultFixture([good, item, other]));
+    const served = listVaultItems({ tier2: "18plus_estimated" });
+    const logged = errorLog.mock.calls.map((call) => call.arguments.join(" "));
+    errorLog.mock.restore();
+    assert.deepEqual(served.map((i) => i.id), [good.id, other.id], label);
+    assert.equal(logged.length, 1, label);
+    assert.match(logged[0], /^\[catalog\]/, label);
+    assert.match(logged[0], expected, label);
+    assert.doesNotMatch(logged[0], /SECRET-VALUE/, label);
+  }
+});
+
+test("a skipped item never appears in the Vault or the store, by list or by id", () => {
+  const good = raw[0];
+  const skipped = { ...good, id: "vault-skipped", minVerification: "none" };
+  const errorLog = mock.method(console, "error", () => {});
+  __setVaultCatalogPathForTests(vaultFixture([good, skipped]));
+  const context = { tier2: "18plus_verified" as const };
+  assert.equal(getCatalogItem("vault-skipped", context), undefined);
+  assert.equal(listVaultItems(context).some((i) => i.id === "vault-skipped"), false);
+  assert.equal(listCatalogItems(context).some((i) => i.id === "vault-skipped"), false);
+  errorLog.mock.restore();
+});
+
+test("when every item is skipped the Vault is empty, an error is logged, and nothing throws", () => {
+  const errorLog = mock.method(console, "error", () => {});
+  __setVaultCatalogPathForTests(vaultFixture([raw[0], "x"].map((item) => (typeof item === "string" ? item : { ...item, id: "bad" }))));
+  const served = listVaultItems({ tier2: "18plus_verified" });
+  const logged = errorLog.mock.calls.map((call) => call.arguments.join(" "));
+  errorLog.mock.restore();
+  assert.equal(served.length, 0);
+  assert.equal(logged.length, 3);
+  assert.match(logged[2], /every item was skipped|no valid items/i);
+});
+
+test("an empty array is a valid empty Vault without an error log", () => {
+  const errorLog = mock.method(console, "error", () => {});
+  __setVaultCatalogPathForTests(vaultFixture([]));
+  assert.equal(listVaultItems({ tier2: "18plus_verified" }).length, 0);
+  assert.equal(errorLog.mock.calls.length, 0);
+  errorLog.mock.restore();
+});
+
+test("a missing, malformed or non-array vault file fails loudly", () => {
   __setVaultCatalogPathForTests(path.join(os.tmpdir(), "no-such-vault-file.json"));
   assert.throws(() => listVaultItems({ tier2: "18plus_estimated" }), /vault catalog/i);
   const dir = mkdtempSync(path.join(os.tmpdir(), "vault-"));
@@ -125,10 +178,10 @@ test("content rule: a missing or malformed vault file fails loudly", () => {
   writeFileSync(path.join(dir, "c.json"), "{nope");
   __setVaultCatalogPathForTests(path.join(dir, "c.json"));
   assert.throws(() => listVaultItems({ tier2: "18plus_estimated" }), /vault catalog/i);
+  writeFileSync(path.join(dir, "obj.json"), "{}");
+  __setVaultCatalogPathForTests(path.join(dir, "obj.json"));
+  assert.throws(() => listVaultItems({ tier2: "18plus_estimated" }), /vault catalog/i);
 });
-
-// Explicit-content tripwire. It must NOT flag violence, horror, mature, high-impact.
-const EXPLICIT = /\b(nude|nudity|naked|nsfw|porn\w*|explicit|erotic\w*|sex|sexual\w*|sexy|fetish|lewd|hentai|ecchi|x18\+?|xxx|topless|undress\w*|strip\w*|adult (content|collectible|toy|only)s?)\b/i;
 
 function walkFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -141,25 +194,6 @@ function walkFiles(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
-test("tripwire: no explicit-content term in Vault names, descriptions, advisories, categories or image filenames", () => {
-  for (const item of raw) {
-    const text = [item.name, item.description, item.contentAdvisory, item.category, path.basename(String(item.imageUrl))].join(" ");
-    assert.doesNotMatch(text, EXPLICIT, String(item.id));
-  }
-  for (const file of readdirSync(path.join(root, "public", "images", "vault"))) {
-    assert.doesNotMatch(file, EXPLICIT, file);
-  }
-});
-
-test("tripwire sanity: it does not flag the allowed vocabulary", () => {
-  for (const allowed of ["strong violence", "horror", "mature themes", "high-impact fantasy violence", "war themes", "strong language", "dark themes", "crime violence"]) {
-    assert.doesNotMatch(allowed, EXPLICIT);
-  }
-  assert.match("sexual themes", EXPLICIT);
-  assert.match("adult content", EXPLICIT);
-  assert.match("X18+", EXPLICIT);
-});
 
 test("no Vault image is referenced by any Tier 0 page or the store catalog", () => {
   const store = readFileSync(path.join(root, "lib", "store", "data", "catalog.json"), "utf8");

@@ -108,13 +108,6 @@ function InterstitialPage(props: { copy: GatedAreaCopy; loginHref: string; isRet
           <strong>Government ID.</strong> Persona collects a photo of your
           government-issued identity document and, as part of checking it,
           may collect a selfie.
-          <p
-            data-notice="government-id-not-accepted"
-            className="mt-2 text-sm"
-          >
-            Government ID is not yet accepted in this demo, and the check may
-            not complete. You can use selfie or ConnectID instead.
-          </p>
         </li>
       </ul>
 

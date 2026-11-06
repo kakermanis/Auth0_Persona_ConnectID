@@ -138,77 +138,48 @@ function getCatalog(): CatalogItem[] {
 
 const VAULT_ERROR_PREFIX = "catalog.ts: vault catalog";
 
-const ADVISORY_MODIFIERS = ["strong", "high-impact"];
-const ADVISORY_QUALIFIERS = ["", "fantasy ", "fantasy war "];
-const ADVISORY_NOUNS = ["violence", "horror", "imagery", "themes", "language", "horror themes", "horror imagery"];
-
-/**
- * The closed, non-sexual vocabulary a contentAdvisory may use: semicolon-
- * separated phrases, each one of these (compared lower-case). A phrase
- * outside the list fails the load loudly.
- */
-export const CONTENT_ADVISORY_PHRASES: readonly string[] = [
-  "war themes",
-  "crime violence",
-  "dark themes",
-  "mature themes",
-  ...ADVISORY_MODIFIERS.flatMap((modifier) =>
-    ADVISORY_QUALIFIERS.flatMap((qualifier) => ADVISORY_NOUNS.map((noun) => `${modifier} ${qualifier}${noun}`)),
-  ),
-];
-
 function vaultError(detail: string): Error {
   return new Error(`${VAULT_ERROR_PREFIX}: ${detail}`);
 }
 
-function parseVaultItem(raw: unknown, index: number): CatalogItem {
-  const where = `item ${index}`;
+/**
+ * The Vault file is assumed to be entirely 18+ material and its content is
+ * not validated: rating, description, contentAdvisory and every other field
+ * are served exactly as authored. Only the checks the app needs to keep the
+ * two collections separate and the gate fail-closed remain
+ * (docs/slice3b-design-note.md Decision 2).
+ *
+ * An item that fails a check is skipped (null) and an error naming the item
+ * and the reason is logged; the remaining items still load. The log carries
+ * the index and, when it is a string, the id; never any other field value.
+ */
+function parseVaultItem(raw: unknown, index: number): CatalogItem | null {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
-    throw vaultError(`${where} is not an object`);
+    console.error(`[catalog] vault item skipped: item ${index} is not an object`);
+    return null;
   }
   const item = raw as Record<string, unknown>;
-  const text = (key: string): string => {
-    const value = item[key];
-    if (typeof value !== "string" || value.trim() === "") {
-      throw vaultError(`${where} is missing ${key}`);
-    }
-    return value;
-  };
-  const id = text("id");
-  if (!id.startsWith("vault-")) {
-    throw vaultError(`${where} id must start with vault-`);
+
+  // Separation: isVaultItem and the store routes recognise Vault items by
+  // this id prefix, so an item without it could leak into the Tier 0 store.
+  if (typeof item.id !== "string") {
+    console.error(`[catalog] vault item skipped: item ${index} id is missing or not a string`);
+    return null;
   }
-  const description = text("description");
-  if (!description.startsWith("Likely R18+.")) {
-    throw vaultError(`${where} description must begin "Likely R18+."`);
+  const where = `item ${index} (${item.id})`;
+  if (!item.id.startsWith("vault-")) {
+    console.error(`[catalog] vault item skipped: ${where} id must start with vault-`);
+    return null;
   }
-  if (item.rating !== "R18+") {
-    throw vaultError(`${where} rating must be R18+`);
+
+  // Gate: a Vault item must carry an explicit 18plus label so it can never be
+  // served at a lower level. (A missing label already fails closed in
+  // isItemAllowed; this catches an explicit lower label such as "none".)
+  if (item.minVerification !== "18plus_estimated" && item.minVerification !== "18plus_verified") {
+    console.error(`[catalog] vault item skipped: ${where} minVerification must be an 18plus label`);
+    return null;
   }
-  const contentAdvisory = text("contentAdvisory");
-  for (const part of contentAdvisory.split(";")) {
-    if (!CONTENT_ADVISORY_PHRASES.includes(part.trim().toLowerCase())) {
-      throw vaultError(`${where} has an advisory phrase outside the closed list`);
-    }
-  }
-  const minVerification = text("minVerification");
-  if (minVerification !== "18plus_estimated" && minVerification !== "18plus_verified") {
-    throw vaultError(`${where} must carry an explicit 18plus label`);
-  }
-  if (typeof item.price !== "number" || !Number.isFinite(item.price) || item.price <= 0) {
-    throw vaultError(`${where} price must be a positive number`);
-  }
-  return {
-    id,
-    name: text("name"),
-    description,
-    price: item.price,
-    category: text("category"),
-    minVerification,
-    imageUrl: text("imageUrl"),
-    rating: "R18+",
-    contentAdvisory,
-  };
+  return item as unknown as CatalogItem;
 }
 
 function loadVaultFromDisk(): CatalogItem[] {
@@ -228,10 +199,17 @@ function loadVaultFromDisk(): CatalogItem[] {
   if (!Array.isArray(parsed)) {
     throw vaultError("file must contain an array");
   }
-  const items = parsed.map(parseVaultItem);
-  if (new Set(items.map((item) => item.id)).size !== items.length) {
-    throw vaultError("ids are not unique");
+  const items: CatalogItem[] = [];
+  parsed.forEach((rawItem, index) => {
+    const item = parseVaultItem(rawItem, index);
+    if (item !== null) {
+      items.push(item);
+    }
+  });
+  if (parsed.length > 0 && items.length === 0) {
+    console.error("[catalog] vault has no valid items: every item was skipped, the Vault is empty");
   }
+  console.warn(`[catalog] vault loaded: ${items.length} of ${parsed.length} items`);
   return items;
 }
 
@@ -262,7 +240,7 @@ export function reloadCatalog(): void {
 
 /**
  * Whether an item belongs to the Vault collection. Vault items come only
- * from vault/catalog.json (ids prefixed vault-, enforced on load).
+ * from vault/catalog.json (ids prefixed vault-, checked on load).
  */
 export function isVaultItem(item: CatalogItem): boolean {
   return item.id.startsWith("vault-");

@@ -28,12 +28,12 @@ Both polarities are present throughout: content for a verified user, the interst
 - **Async verification context:** the verification context used by the page, the cart and the order path is obtained asynchronously; tests cover each state (verified at the Vault level, held 16+ only, unverified, error).
 - **Label hierarchy:** every combination of claim versus label, including `18plus_estimated`, so a label never overstates the held level (an estimated level is never shown as verified) and the Vault's configured level decides.
 - **Collection isolation:** Vault items never appear in `/catalog`, search, home or the public API, even for a verified 18+ user. This found and fixed a real bug in `/api/catalog/[id]`, which now has its own regression test. There is no Vault image used by any Tier 0 page.
-- **Vault catalog validation:**
-  - the rating is present and valid;
-  - the "Likely R18+." prefix;
-  - the advisory vocabulary parts come from a closed list;
-  - the explicit-term tripwire catches explicit terms and does not flag violence, horror, mature or high-impact wording;
-  - `minVerification` equals the configured level.
+- **Vault catalog loading:**
+  - the loader serves the content as authored and does not validate it (any rating, description or advisory is accepted);
+  - a non-object item, an id without the `vault-` prefix, or a `minVerification` that is not an 18plus label is skipped, the other items still load, and one `[catalog]` error log names the item index, its id and the reason without any field value;
+  - a skipped item is in neither the Vault nor the store; an all-skipped file gives an empty Vault plus an error log and does not throw;
+  - an unreadable, malformed or non-array file still throws;
+  - `minVerification` of every Vault item equals the configured level, ids are unique and every `imageUrl` exists on disk.
 - **Guard before read:** spy tests for `/vault` and `/vault/[id]`, including an unknown id, mirror the Community tests.
 - **Exact Vault interstitial.** The once-per-page notice, the R18+ badge and the "Consumer advice: ..." line are asserted on the Vault pages.
 - **Cart:**

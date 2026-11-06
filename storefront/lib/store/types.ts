@@ -62,9 +62,9 @@ export interface CatalogItem {
    * .svg, .jpg, etc. — always read the actual value, never hardcode one).
    */
   imageUrl: string;
-  /** Vault items only: the classification badge, always "R18+" (docs/slice3b-design-note.md). */
+  /** Vault items only: the classification badge text, displayed as authored (docs/slice3b-design-note.md). */
   rating?: string;
-  /** Vault items only: a content (never audience-age) advisory, semicolon-separated closed phrases. */
+  /** Vault items only: an optional advisory line, displayed as authored. */
   contentAdvisory?: string;
 }
 
