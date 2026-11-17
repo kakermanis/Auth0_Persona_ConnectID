@@ -36,9 +36,6 @@ beforeEach(() => {
 
 import * as realPosts from "../../lib/community/posts.ts";
 
-const DEMO_STATEMENT =
-  "This is a demonstration. Replies you write stay in your browser, are not saved and are not shared with anyone.";
-
 async function renderFeed(result: unknown) {
   mockResult = result;
   const mod = await import("./page.tsx");
@@ -100,13 +97,6 @@ test("verified feed: every post as a tile with initials avatar, handle, text, co
   assert.match(html, /<img[^>]*src="\/images\/community\/emberpup-shelf\.png"[^>]*alt="[^"]+"/);
   assert.equal((html.match(/<img/g) ?? []).length, 4);
   assert.match(html, /aspect-video/);
-});
-
-test("verified feed and post pages both carry the exact demonstration statement", async () => {
-  const feed = await renderFeed({ status: "verified" });
-  const post = await renderPost({ status: "verified" }, "p1");
-  assert.ok(feed.includes(DEMO_STATEMENT));
-  assert.ok(post.includes(DEMO_STATEMENT));
 });
 
 test("verified post page: the post, its three seeded replies, and the reply box; one loader call", async () => {

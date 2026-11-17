@@ -221,7 +221,7 @@ Rationale and behaviour: [`slice2a-design-note.md`](slice2a-design-note.md) Deci
 - **Failure is swallowed:** a thrown or rejected `getAccessToken` does not propagate; the proxy returns the same response object `auth0.middleware` produced, with status, headers and cookies intact.
 - **Options parity:** the audience and scope options the proxy passes are deep-equal to the options the page guard passes for the same route (Seam 4 lazy-acquisition arguments, status scope plus gated scopes), for Community and for Vault. One shared source, asserted by test.
 - **Proxy decides nothing:** it never reads or inspects claims or the returned token; never redirects; never sets allow/deny style headers; never alters the status of the middleware response. Log spy: no token, claim or `osa/*` value in any `console` output.
-- **`designBoundary.test.ts` still passes** (no Persona key, return route or Management API client in `storefront/`; no `acr_values` trigger).
+- **`designBoundary.test.ts` still passes** (no Persona key or return route in `storefront/`; no `acr_values` trigger; the only Management API client is the one allowlisted Demo Reset module, Seam 8).
 
 ### Seam 7 — Storefront session record hook and Identity Inspector (display only)
 
@@ -239,6 +239,7 @@ Rationale and contract: [`slice2a-design-note.md`](slice2a-design-note.md) Decis
   - never contains `template_id`, `sub`, a token string, `last_attempt` content inside `verifications`, or any seventh key; `inquiry_id` and `verification_types` appear only in `verifications` (the Verification Records section) and nowhere else in the body, in logs, in URLs, or in the Decoded Tokens view; the JWT-shaped scan passes; `Cache-Control: no-store` and `Vary: Cookie` on 200, 401 and 500; 401 with an empty body;
 - **Decoded Tokens (`GET /api/identity/tokens`):** returns the access-token payload only, with no header, signature or token string; no ID-token or refresh-token content; no `inquiry_id` or `verification_types` (they are in no access token); it fetches only on explicit expand of the section, never on page load or panel open.
 - **Inspector rendering:**
+  - signed out: only the Claims card renders, with all four rows "Not held" from the constant default and no row "Held"; no Verification Records, Token details or Decoded Tokens section; the inspector issues no `/api/identity` call when `isLoggedIn` is false;
   - "Technical details" no longer exists, and there is no "Verification Method" (derived labels) section and no lookup table for derived text; nothing in the UI derives text from `level` or `method`;
   - one "Verification Records" section shows the stored values per record with the labels "Level:", "Method:", "Provider:", "Verification type:", "Date:" and "Inquiry ID:" (no template ID); the section has no intro line of its own (the single "Cached, as of last refresh" line lives in the Claims section, see below); records are ordered by `verified_at`, oldest first, regardless of level or method; "No records" when none (never "Not verified" or "Unverified"); no ranking, highlight, or "best/strongest/highest" wording; no `last_attempt` or outcome content; no call to action; an estimated level is never rendered as "verified" (the stored level string is shown as stored);
   - an unknown or failed-guard value is never echoed or invented (the field is omitted);
@@ -250,6 +251,35 @@ Rationale and contract: [`slice2a-design-note.md`](slice2a-design-note.md) Decis
   - the `[debug]` line logs response key names and booleans only, never values (spy on `console`, assert no record, claim or token value appears);
   - the `LoadedView` component tolerates non-array props without throwing.
 - **Boundary (`designBoundary.test.ts`):** no gate, guard or API module (`session.ts#resolveVerification`, `gatedPage.ts`, `gatedRefresh.ts`, `proxy.ts`) imports the records reader; only `lib/auth0.ts` and `lib/auth/session.ts` import the SDK.
+
+### Seam 8 — Demo Reset (demo-only; confined Management API module)
+
+Design and rationale: [`slice2a-design-note.md`](slice2a-design-note.md) Decision 8. Demo-only and owner-approved; it is the single exception to the "no Management API client in `storefront/`" rule. Tests are written first, with `fetch` mocked; no test calls the real tenant. Each denied twin is listed beside its granted case.
+
+- **Pure helper (computes the next `app_metadata.osa` from the current one; no I/O):**
+  - Clear 16 with only 16+ records: `verifications` and the 16 `last_attempts` entry removed, result `null` (nothing left); Clear 16 with 16+ and 18+ records: the 18+ records and 18 `last_attempts` entry are kept;
+  - Clear 18 with both: 16+ records and the 16 `last_attempts` entry are kept; Clear 18 with only 18+: `null`;
+  - `last_attempts`: the target threshold's entry removed, the other kept; an absent or non-object `last_attempts` does not throw;
+  - nothing to remove for the target: reports "no change" so the caller skips the PATCH;
+  - `osa` missing, `null`, a string, an array or a number: no throw, "no change", never widened;
+  - unknown extra keys inside `osa` (and records' own unknown keys) are preserved untouched; the input object is not mutated;
+  - Clear All: result is `null` regardless of input.
+- **Route `POST /api/demo-reset` (fetch mocked):**
+  - 401 with no session, and no Management call is made (denied); granted twin with a session reaches the client;
+  - body validation is a closed enum: `"16"`, `"18"`, `"all"` accepted; missing body, non-JSON, wrong type, `"17"`, `"ALL"`, `""`, an array or an extra-key-only body rejected with 4xx and no Management call;
+  - a user id in the body (`user_id`, `sub`, `userId`) is ignored; the PATCH target is only the session user from `requireUserId` (assert the URL on the fake `fetch`);
+  - 503 with a safe message when `AUTH0_MGMT_CLIENT_ID` or `AUTH0_MGMT_CLIENT_SECRET` is missing, and no outbound call; neither secret appears in any response or `console` output (spy);
+  - Management 429 (token or user call) maps to a friendly retry message, not a raw upstream body; other upstream failures give a generic error with no upstream body or token echoed;
+  - the token request uses `client_credentials` for the Management audience; the user GET and PATCH carry `Authorization: Bearer <token>`; the path uses the URL-encoded `sub` (a `sub` containing `|` is encoded); the token is cached in memory and reused on a second call within expiry (one token request for two resets), and a failed token fetch is not cached;
+  - Clear All PATCH body is exactly `{ app_metadata: { osa: null } }`; Clear 16/18 does GET then PATCH of the whole computed `osa` (read-modify-write), and when the helper reports "no change" there is no PATCH;
+  - response carries `Cache-Control: no-store`; success returns a redirect to `/auth/login`; when an `Origin` header is present and not the app's own origin, 403 with no Management call (denied), and an absent `Origin` is accepted (granted twin);
+  - log spy: `[debug]` lines at the decision points (target, outcome, status) carry no token, secret, `osa` content or `inquiry_id`.
+- **UI and source-level tests (the repo has no DOM framework; follow the existing string/source and pure-function approach):**
+  - the Demo Reset section is not rendered when logged out, and not rendered after the inspector falls to the `signed_out` state on a 401 from `/api/identity` (denied); rendered, collapsed by default, at the bottom of the inspector when logged in (granted);
+  - exactly three controls (Clear 16, Clear 18, Clear All) post `{ target }` only (no user id) to `/api/demo-reset`; all three are disabled while a request is pending; an error message is shown on failure and the controls re-enable;
+  - on success the browser navigates to `/auth/login` (assert the navigation call or redirect target, not a live login).
+- **Boundary (`designBoundary.test.ts`):** the `/api/v2` rule allowlists exactly one module (named path equality), not a pattern or directory; the module is imported only by `/api/demo-reset`; no other file under `storefront/` contains `/api/v2`, including via string concatenation or a split literal (scan for the pieces as well as the whole, so a split-string dodge fails); no `AUTH0_MGMT_*` read outside that module and the route's env check; the allowlist test has a denied twin (a second file containing `/api/v2` makes the boundary test fail).
+- **Manual / live only (not automatable here):** see section 5 items 20-22.
 
 ---
 
@@ -314,6 +344,9 @@ Persona's hosted UI needs camera/document capture, the project owner has ruled o
 17. UNVERIFIED: the `osa/record` claim survives a silent refresh (a refresh-token exchange that returns no new ID token must leave the stored value in place). The owner decided not to test this explicitly; it stays UNVERIFIED and is named as such in the verdict. The hook's preserve-when-absent behaviour is unit-tested (Seam 7) but not observed live.
 18. UNVERIFIED: `__session` size re-measured once with the six-key records present, against the 9,217-byte baseline, with no 431.
 19. Decode the access token for each audience: only `osa/claims` and `osa/last_attempt` appear under the `osa` namespace (no `osa/record`, no `osa/acr`, `osa/amr`, `osa/ivm`, `osa/verification`, `osa/record`).
+20. Demo Reset silent re-login (live): after Clear 16, Clear 18 and Clear All, the redirect to `/auth/login` reuses SSO with no form and the new session's inspector reads fresh `app_metadata` (cleared records gone, kept records still present). Report as observed.
+21. Demo Reset then Persona (live): after a clear, the next gated visit starts a fresh Persona inquiry rather than reusing the cleared verification; Clear 16 leaves an 18+ holder's 18+ record in place.
+22. Demo Reset tenant grant (owner's Dashboard): the Management client has only the read and update users scopes it needs and the credentials are set in the environment; recorded by the owner, not asserted by automation.
 
 ---
 
@@ -357,7 +390,7 @@ Test-complete only when all hold. Granted and denied polarities are both mandato
 7. Guard, page, proxy (Seam 6) and session-record/inspector (Seam 7) tests cover: lazy `getAccessToken` for both audiences with status plus gated scopes, `VAULT_MIN_LEVEL = 18plus_estimated` (plus the one config-flexibility test), pages (i)-(iii) selection and content criteria (no auto-redirect, equal-weight go back, non-punitive page (ii) wording never stating or implying age, method-retained disclosure), and plain login never gated (criterion C). Existing tests retargeted per section 6.
 8. Blocked items (section 4) are resolved with tests against observed facts, or carried forward by name in the verdict. The first build is test-complete for 16+ selfie and 16+ ConnectID as observed; government ID is offered but yields no level until observed (tested as inconclusive; the PROVISIONAL mapping fixture is blocked on OQ8 and named in the verdict); the 18+ paths and the `not_of_age`/`inconclusive` tests are PROVISIONAL and are named as such in the verdict until an 18+ selfie inquiry, an 18+ ConnectID inquiry and a failing run have been inspected (page (ii) tests stay blocked on the failing run, OQ6/OQ7). Tenant tests (OQ5, OQ9, OQ10; the section 4 register, which fake-`api` tests cannot cover) observed. `VAULT_MIN_LEVEL = 18plus_estimated` is decided; OQ1 (s 108 adequacy, open) and OQ3 (ConnectID accreditation, open fact) are carried forward; OQ2 is recorded, not required for 2a-ii.
 9. Manual checklist (section 5) executed and reported with observed results.
-10. Static checks: no other writer of `app_metadata.osa`; no Persona key, return route, or Management API client in `storefront/`; no `acr_values` used as a trigger anywhere; no `addScope` in the Action; no `osa/*` set on the ID token; no `require` of a local file and no ESM syntax in `age-verification.js` (also enforced by the load smoke).
+10. Static checks: no other writer of `app_metadata.osa`; no Persona key or return route in `storefront/`; no Management API client in `storefront/` other than the single allowlisted Demo Reset module (used only by `/api/demo-reset`, a demo-only exception, Seam 8); no `acr_values` used as a trigger anywhere; no `addScope` in the Action; no `osa/*` set on the ID token; no `require` of a local file and no ESM syntax in `age-verification.js` (also enforced by the load smoke).
 11. Accepted gaps (section 7, including the two preserved `KNOWN` behaviours) are named in the sign-off, not hidden.
 12a. Review item: the government-ID "not yet accepted" notice on page (i) stays until the government-ID yes/no age answer has been observed and mapped (OQ8); removing it is part of enabling government ID (with the mapping test rewritten against the observed location). A gate check that the notice is present while the mapping is PROVISIONAL.
 12. Criterion G is covered (Seam 1 item 9, the government-ID matrix rows including the cannot-yield-a-level regression, section 3), page (i) lists all three methods with per-method consent and no promise that every method is accepted, and the government-ID plus selfie design question is reported to `solution-architect`.

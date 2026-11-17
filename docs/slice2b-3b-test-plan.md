@@ -17,11 +17,10 @@ Both polarities are present throughout: content for a verified user, the interst
 - **Content only in the verified branch:** `renderGatedArea` takes the content as a function, and the function is invoked only in the verified branch (spy asserts it is not called for unverified, unauthenticated or error states).
 - **Verified user, unknown id:** `notFound()` for a verified user with an id that does not exist.
 - **Replies (`ReplyThread` / `replyThread`):** input is trimmed; empty is rejected; 500-character cap; rendered as plain text; the author is "You"; Like is an ephemeral toggle; no `fetch`, no storage and no `dangerouslySetInnerHTML` in the source.
-- **Exact demonstration statement** on the feed page and on the post page (string-exact).
-- **Exact reworded interstitial** for Community, and absence of the old sentence.
+- **On-screen wording is not tested.** Page copy (the demonstration statement, the interstitial and notice text) can change freely; tests assert behaviour, structure and gating, not exact strings.
 - **Boundary tests:** no `app/api/community` route; no file writes in Community code; no remote image URLs in the content.
 - **Proxy option parity** for `/community/p1`: the proxy and the page guard pass identical audience and scope options for a post page, not only for `/community` (extends Seam 6 of the 2a-ii plan).
-- **Placeholder image generator tests:** every `imageUrl` in the content exists on disk; each file is a PNG, 800x450, at most 100 KB; the generator skips existing files and regenerates with `--force`.
+- **Placeholder image generator tests:** every Community `imageUrl` exists on disk, is a PNG, 800x450, at most 100 KB; the generator skips existing files and regenerates with `--force`.
 
 ## 2. Slice 3b — Vault content (18+)
 
@@ -33,16 +32,16 @@ Both polarities are present throughout: content for a verified user, the interst
   - a non-object item, an id without the `vault-` prefix, or a `minVerification` that is not an 18plus label is skipped, the other items still load, and one `[catalog]` error log names the item index, its id and the reason without any field value;
   - a skipped item is in neither the Vault nor the store; an all-skipped file gives an empty Vault plus an error log and does not throw;
   - an unreadable, malformed or non-array file still throws;
-  - `minVerification` of every Vault item equals the configured level, ids are unique and every `imageUrl` exists on disk.
+  - `minVerification` of every Vault item equals the configured level, ids are unique and every `imageUrl` is an allowed path that exists on disk.
 - **Guard before read:** spy tests for `/vault` and `/vault/[id]`, including an unknown id, mirror the Community tests.
-- **Exact Vault interstitial.** The once-per-page notice, the R18+ badge and the "Consumer advice: ..." line are asserted on the Vault pages.
+- **Vault pages:** the R18+ badge, the "Consumer advice: ..." line, card counts and links are asserted; the interstitial and notice wording is not.
 - **Cart:**
   - add-to-cart returns 404 for unverified callers;
   - anonymous carts refuse Vault items;
   - the `CartItem` snapshot (rating, advice) is display-only and never a decision input.
 - **Order:** `createOrder` re-checks verification with a fresh context on every call and refuses the whole order if any Vault item is present and the caller is not verified. The refusal carries the exact 403 message and a `/vault` pointer, with no age or outcome in URLs or logs (asserted).
 - **Cart and payment display** carries the 18+ badge for Vault items.
-- **Vault placeholder images:** eight PNGs, 600x600, at most 100 KB each.
+- **Vault images:** each `imageUrl` is a root-relative path under `/images/vault/` with a `.png`, `.jpg` or `.jpeg` extension and the file exists; no size or dimension check (the covers are the owner's own images). The generator test checks it writes a placeholder per Vault name and never overwrites an existing file without `--force`.
 
 ---
 

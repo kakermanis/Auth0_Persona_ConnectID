@@ -215,6 +215,18 @@ You run these. Every item is **unverified** until you run it and record the resu
 | 22 | `getAccessToken` during Server Component render | Persists the refreshed token set (otherwise every render refreshes, and with refresh-token rotation a rotated token can be lost); verify a verified user is not shown the interstitial after a refresh | unverified |
 | 23 | After redeploying the Action: log in fresh, open `/auth/profile`, and decode an access token for each audience | `/auth/profile` shows only the default claims plus `osa/record`; each access token carries only `osa/claims` and `osa/last_attempt` under the osa namespace | unverified |
 
+## Step 10: Demo Reset - Management API access (demo only, optional)
+
+The Identity Inspector's "Demo Reset" section clears the signed-in user's own verification record so verification can be re-run. It calls the Auth0 Management API from the storefront with an existing machine-to-machine client; the rationale and boundary are in `docs/slice2a-design-note.md`. Without these steps the section's buttons answer "Demo Reset is not set up on this server" and nothing changes.
+
+1. Dashboard > Applications > the existing M2M client > Settings > Advanced Settings > Grant Types: enable **Client Credentials**.
+2. Dashboard > Applications > APIs > **Auth0 Management API** > Machine to Machine Applications: authorize that client and grant the permissions `read:users` and `update:users`.
+3. If the first Demo Reset call fails with an insufficient-permissions error (HTTP 403), also grant `read:users_app_metadata` and `update:users_app_metadata`. Add them only in that case.
+4. Copy the client's Client ID and Client Secret into `storefront/.env.local` as `AUTH0_MGMT_CLIENT_ID` and `AUTH0_MGMT_CLIENT_SECRET` (names listed in `storefront/.env.example`). These are server-only values: never `NEXT_PUBLIC_`, never committed.
+5. Restart the storefront dev server so the new environment is read.
+
+Free-tier Management API rate limits are low; Demo Reset disables its buttons while a request runs and shows a "wait a few seconds" message on a 429.
+
 ## Logout, SSO and local development
 
 - The storefront logout route is `/auth/logout`.

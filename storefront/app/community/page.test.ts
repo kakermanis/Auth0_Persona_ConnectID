@@ -83,20 +83,6 @@ test("page (i): three methods as equal choices, each with its own collection sta
   assert.doesNotMatch(html, /all methods (are )?accepted/i);
 });
 
-test("criterion G: government-ID notice sits inside the government-ID option and names the alternatives", async () => {
-  const html = await render({ status: "unauthenticated" });
-  const gov = html.match(/<li data-method="government_id"[^>]*>([\s\S]*?)<\/li>/);
-  assert.ok(gov, "government ID option present");
-  const notice = gov[1].match(/<p data-notice="government-id-not-accepted"[^>]*>([\s\S]*?)<\/p>/);
-  assert.ok(notice, "notice is inside the government-ID option");
-  assert.match(notice[1], /not yet accepted in this demo/i);
-  assert.match(notice[1], /may not complete/i);
-  assert.match(notice[1], /selfie or ConnectID/i);
-  // Not present on the other methods.
-  const others = html.replace(gov[0], "");
-  assert.doesNotMatch(others, /government-id-not-accepted/);
-});
-
 test("page (i): proceed link goes to SDK /auth/login with gated scope, audience, returnTo; no prompt/acr_values", async () => {
   const html = await render({ status: "unauthenticated" });
   const logins = hrefs(html).filter((h) => h.startsWith(LOGIN_PREFIX));
@@ -132,12 +118,10 @@ test("page (i) copy never states or implies age, outcome or reason beyond could-
 });
 
 for (const outcome of ["inconclusive", "not_of_age"] as const) {
-  test(`(c) page (iii) for last_attempt=${outcome}: neutral message plus the full page (i) interstitial; outcome never rendered`, async () => {
+  test(`(c) page (iii) for last_attempt=${outcome}: a status message plus the full page (i) interstitial; outcome never rendered`, async () => {
     const html = await render({ status: "unverified", lastAttempt: outcome });
-    assert.match(html, /we couldn.t complete the check/i);
-    assert.match(html, /you can try again/i);
+    assert.match(html, /role="status"/);
     assert.match(html, /Part 4A/);
-    assert.match(html, /data-notice="government-id-not-accepted"/);
     assert.equal(hrefs(html).filter((h) => h.startsWith(LOGIN_PREFIX)).length, 1);
     assert.doesNotMatch(html, /not_of_age|inconclusive|too young|under ?age|could not confirm you meet/i);
     assert.doesNotMatch(html, /http-equiv|<script/i);

@@ -1,6 +1,11 @@
 /**
  * Static boundary check: the website holds no Persona key/template ids,
  * Management API client, or return/continue routes (design note Decision 2).
+ *
+ * ONE documented, demo-only exception: lib/demoReset/managementClient.ts calls
+ * the Auth0 Management API so the "Demo Reset" panel section can clear the
+ * logged-in user's own verification metadata (see docs/slice2a-design-note.md).
+ * It is allowlisted by exact path for the Management API rule only.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -32,12 +37,33 @@ const FORBIDDEN: [string, RegExp][] = [
   ["return/continue route", /\/continue\b|\/persona\/return|\/verification-return/],
 ];
 
+const MANAGEMENT_CLIENT_EXCEPTION = "lib/demoReset/managementClient.ts";
+
 for (const [label, re] of FORBIDDEN) {
   test(`website source contains no ${label}`, () => {
-    const hits = files.filter((f) => re.test(readFileSync(f, "utf8"))).map((f) => path.relative(root, f));
+    const hits = files
+      .filter((f) => re.test(readFileSync(f, "utf8")))
+      .map((f) => path.relative(root, f))
+      .filter((rel) => !(label === "Management API call" && rel === MANAGEMENT_CLIENT_EXCEPTION));
     assert.deepEqual(hits, []);
   });
 }
+
+test("the Management API is reached from exactly one file, which is the demo-only Demo Reset client", () => {
+  const hits = files.filter((f) => /\/api\/v2\b/.test(readFileSync(f, "utf8"))).map((f) => path.relative(root, f));
+  assert.deepEqual(hits, [MANAGEMENT_CLIENT_EXCEPTION]);
+});
+
+test("the Management client reads credentials from env only and is imported only by the demo-reset route", () => {
+  const client = readFileSync(path.join(root, MANAGEMENT_CLIENT_EXCEPTION), "utf8");
+  assert.match(client, /process\.env\.AUTH0_MGMT_CLIENT_SECRET/);
+  assert.doesNotMatch(client, /NEXT_PUBLIC/);
+  assert.doesNotMatch(client, /from\s+["']@\/lib\/auth0["']/);
+  const importers = files
+    .filter((f) => /from\s+["']@\/lib\/demoReset\/managementClient["']/.test(readFileSync(f, "utf8")))
+    .map((f) => path.relative(root, f));
+  assert.deepEqual(importers.sort(), ["app/api/demo-reset/route.ts"]);
+});
 
 test("no app route directory for a Persona/continue return", () => {
   const dirs = readdirSync(path.join(root, "app"));

@@ -49,7 +49,6 @@ beforeEach(() => {
 
 const INTRO =
   "The Collector's Vault sells products that are rated, or likely to be rated, R18+ under the Australian Classification scheme, for example for strong violence, horror or mature themes. This is Class 2 material under Part 9 of the Online Safety Act 2021, and access is restricted to adults.";
-const NOTICE = "Titles here are invented for this demonstration and are not officially classified.";
 
 async function renderList(result: unknown) {
   mockResult = result;
@@ -98,14 +97,13 @@ test("an unverified caller gets the interstitial with the exact Vault intro", as
   }
 });
 
-test("verified list: eight cards with the R18+ badge and advisory line, the demo notice exactly once, links into /vault/<id>", async () => {
+test("verified list: eight cards with the R18+ badge and advisory line, links into /vault/<id>", async () => {
   const html = await renderList({ status: "verified" });
   assert.deepEqual(loaderCalls, ["buildContext", "listVaultItems"]);
   assert.equal((html.match(/<li /g) ?? []).length, 8);
   assert.equal((html.match(/>R18\+</g) ?? []).length, 8);
   assert.equal((html.match(/Consumer advice: /g) ?? []).length, 8);
   assert.ok(html.includes("Consumer advice: High-impact horror themes; strong fantasy violence"));
-  assert.equal(html.split(NOTICE).length - 1, 1);
   assert.match(html, /href="\/vault\/vault-game-gloomwood-night"/);
   assert.match(html, /Add to cart/);
   assert.doesNotMatch(html, /href="\/catalog\/vault/);

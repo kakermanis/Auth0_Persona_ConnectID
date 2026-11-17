@@ -57,9 +57,26 @@ const TOKENS: AudienceView[] = [
 ];
 const LOADED: InspectorState = { kind: "loaded", verifications: VERIFICATIONS, identity: IDENTITY, tokens: TOKENS };
 
-test("signed out, loading and error states", () => {
-  assert.match(render({ kind: "signed_out" }), /Sign in to see your identity/);
-  assert.doesNotMatch(render({ kind: "signed_out" }), /data-claim/);
+test("signed out shows Claims with all four levels Not held and none of the session-only sections", () => {
+  const html = render({ kind: "signed_out" });
+  assert.match(html, /data-section="claims"/);
+  for (const level of ["16plus_estimated", "16plus_verified", "18plus_estimated", "18plus_verified"]) {
+    assert.match(html, new RegExp(`data-claim="${level}"`));
+  }
+  assert.equal((html.match(/Not held/g) ?? []).length, 4);
+  assert.doesNotMatch(html, />Held</);
+  assert.doesNotMatch(html, /data-section="verification"|data-section="tokens"|Verification Records|Token details|Decoded Tokens/);
+  assert.doesNotMatch(html, /Nothing loaded yet/);
+});
+
+test("signed out: the inspector makes no identity request and renders the signed-out state", () => {
+  const src = read("components/IdentityInspector.tsx");
+  assert.match(src, /isLoggedIn: boolean/);
+  assert.match(src, /if \(!isOpen \|\| !isLoggedIn\)/);
+  assert.match(read("components/SiteHeader.tsx"), /<IdentityInspector isLoggedIn=\{isLoggedIn\} \/>/);
+});
+
+test("loading and error states", () => {
   assert.match(render({ kind: "loading" }), /Loading/);
   const error = render({ kind: "error" });
   assert.match(error, /Could not load/);
@@ -242,7 +259,8 @@ test("token details: aud block then one grouped scope list under a single 'scope
 });
 
 test("no links, buttons or calls to action into an inquiry in loaded content", () => {
-  const html = render(LOADED);
+  // The demo-only Demo Reset section (its own buttons) is covered by its own tests below.
+  const html = render(LOADED).replace(/<details data-section="demo-reset"[\s\S]*?<\/details>/, "");
   assert.doesNotMatch(html, /<a |<button|href=|\/auth\/login|verify|try again|re-?attempt/i);
 });
 
@@ -250,7 +268,7 @@ test("fetches /api/identity only while open, and again on window focus", () => {
   const src = read("components/IdentityInspector.tsx");
   assert.match(read("lib/auth/identityClient.ts"), /fetch\("\/api\/identity"/);
   assert.match(src, /loadIdentity\(\)/);
-  assert.match(src, /if \(!isOpen\) \{\s*return;\s*\}/);
+  assert.match(src, /if \(!isOpen \|\| !isLoggedIn\) \{[\s\S]*?return;\s*\}/);
   assert.match(src, /addEventListener\("focus"/);
   assert.match(src, /removeEventListener\("focus"/);
 });
@@ -398,4 +416,34 @@ test("Inquiry ID and other long record values truncate on one line and carry a t
   assert.match(types[0], /\btruncate\b/);
   assert.match(types[0], /title="verification\/connect-id"/);
   assert.match(html, /<dl class="grid[^"]*min-w-0|grid-cols-\[auto_minmax\(0,1fr\)\]/);
+});
+
+// ---- Demo Reset (concept demo only; logged-in visitors only)
+
+test("Demo Reset: collapsed section with Clear 16 / Clear 18 / Clear All, last in the logged-in panel", () => {
+  for (const state of [LOADED, { kind: "loaded", verifications: [], identity: null, tokens: TOKENS } as InspectorState]) {
+    const html = render(state);
+    assert.match(html, /<details data-section="demo-reset"(?![^>]*\sopen)/);
+    assert.match(html, /Demo Reset/);
+    for (const [target, text] of [["16", "Clear 16"], ["18", "Clear 18"], ["all", "Clear All"]]) {
+      assert.match(html, new RegExp(`<button[^>]*data-reset="${target}"[^>]*>${text}</button>`));
+    }
+    const resetAt = html.indexOf('data-section="demo-reset"');
+    assert.ok(resetAt > html.indexOf('data-section="decoded-tokens"'));
+  }
+});
+
+test("Demo Reset: absent when signed out, loading, and from the signed-out Claims card", () => {
+  for (const state of [{ kind: "signed_out" }, { kind: "loading" }] as InspectorState[]) {
+    assert.doesNotMatch(render(state), /demo-reset|Demo Reset|Clear 16|Clear All/);
+  }
+});
+
+test("Demo Reset: buttons are disabled while a request is in flight, errors are shown, success navigates", () => {
+  const src = read("components/DemoResetSection.tsx");
+  assert.match(src, /disabled=\{pending\}/);
+  assert.match(src, /window\.location\.assign\(result\.redirectTo\)/);
+  assert.match(src, /role="alert"/);
+  assert.match(src, /\[debug\] demoReset/);
+  assert.match(read("components/IdentityPanelContent.tsx"), /<DemoResetSection \/>/);
 });

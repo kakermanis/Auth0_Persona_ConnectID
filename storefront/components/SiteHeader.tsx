@@ -54,7 +54,7 @@ export async function SiteHeader() {
           </Link>
           <ThemeToggle />
           <AccountDropdown isLoggedIn={isLoggedIn} />
-          <IdentityInspector />
+          <IdentityInspector isLoggedIn={isLoggedIn} />
         </div>
       </div>
     </header>

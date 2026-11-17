@@ -1,7 +1,9 @@
 /**
- * Tests for the placeholder art: every imageUrl in posts.json exists under
- * public/ with the expected dimensions and size (docs/slice2b-design-note.md
- * Decision 3), and the generator skips existing files unless --force.
+ * Tests for the placeholder art: every Community imageUrl in posts.json exists
+ * under public/ with the expected dimensions and size (docs/slice2b-design-note.md
+ * Decision 3), each Vault imageUrl is an allowed path whose file exists
+ * (docs/slice3b-design-note.md Decision 3), and the generator skips existing
+ * files unless --force.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -60,28 +62,26 @@ test("the vault catalog references eight cover images", () => {
   assert.equal(vaultItems.length, 8);
 });
 
+// The Vault covers are the owner's own images; only the path and the file's existence are checked.
 for (const item of vaultItems) {
-  test(`${item.imageUrl}: exists, 600x600 PNG, at most 100 KB`, async () => {
-    const file = path.join(root, "public", item.imageUrl);
-    assert.equal(existsSync(file), true);
-    const meta = await sharp(file).metadata();
-    assert.equal(meta.format, "png");
-    assert.equal(meta.width, 600);
-    assert.equal(meta.height, 600);
-    assert.equal(statSync(file).size <= 100 * 1024, true);
+  test(`${item.imageUrl}: root-relative path under /images/vault/ with an allowed extension, file exists`, () => {
+    assert.match(item.imageUrl, /^\/images\/vault\/[A-Za-z0-9._-]+\.(png|jpg|jpeg)$/);
+    assert.equal(existsSync(path.join(root, "public", item.imageUrl)), true);
   });
 }
 
-test("the generator writes the vault covers into the vault folder and skips them unless --force", () => {
+test("the generator writes a placeholder cover for each Vault file name and skips existing files unless --force", () => {
   const outDir = mkdtempSync(path.join(os.tmpdir(), "art-vault-"));
   try {
     const script = path.join(root, "scripts", "generate-placeholder-art.mjs");
+    const vaultFiles = FOLDERS.find((f) => f.folder === "vault").files.map((file) => file.name);
+    assert.equal(vaultFiles.length, 8);
     const first = spawnSync("node", [script, `--out=${outDir}`], { encoding: "utf8" });
     assert.equal(first.status, 0, first.stderr);
-    for (const item of vaultItems) {
-      assert.equal(existsSync(path.join(outDir, "vault", path.basename(item.imageUrl))), true, item.imageUrl);
+    for (const name of vaultFiles) {
+      assert.equal(existsSync(path.join(outDir, "vault", name)), true, name);
     }
-    const sample = path.join(outDir, "vault", "game-gloomwood-night.png");
+    const sample = path.join(outDir, "vault", vaultFiles[0]);
     writeFileSync(sample, "OWNER FILE");
     const second = spawnSync("node", [script, `--out=${outDir}`], { encoding: "utf8" });
     assert.equal(second.status, 0, second.stderr);

@@ -19,6 +19,14 @@ export const LEVEL_NAMES = [
 ] as const;
 export type LevelName = (typeof LEVEL_NAMES)[number];
 
+/** Display default for a visitor with no session: all four levels not held. Never a gate input. */
+export const NO_LEVELS_HELD: Readonly<Record<LevelName, boolean>> = {
+  "16plus_estimated": false,
+  "16plus_verified": false,
+  "18plus_estimated": false,
+  "18plus_verified": false,
+};
+
 export type Threshold = "16plus" | "18plus";
 
 export interface GateConfig {

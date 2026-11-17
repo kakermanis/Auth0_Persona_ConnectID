@@ -8,8 +8,9 @@
  * text (never colour alone), with a neutral outline mark for Not held.
  * All user-facing strings live in lib/auth/identityLabels.ts.
  */
+import type { ReactNode } from "react";
 import type { AudienceView, MergedIdentity, VerificationRecord } from "@/lib/auth/identityProjection";
-import { LEVEL_NAMES } from "@/lib/auth/verificationConfig";
+import { LEVEL_NAMES, NO_LEVELS_HELD } from "@/lib/auth/verificationConfig";
 import {
   AUD_LABEL,
   EXPIRED_LABEL,
@@ -18,6 +19,7 @@ import {
   NOTHING_LOADED_TEXT,
   RECORD_LABELS,
   SCOPE_LABEL,
+  SIGNED_OUT_TEXT,
   CLAIMS_LABEL,
   NO_RECORDS_TEXT,
   VERIFICATION_RECORDS_LABEL,
@@ -28,6 +30,7 @@ import {
   lastAttemptRowLabel,
 } from "@/lib/auth/identityLabels";
 import { DecodedTokensSection } from "@/components/DecodedTokensSection";
+import { DemoResetSection } from "@/components/DemoResetSection";
 import { CheckCircleIcon, OutlineCircleIcon } from "@/components/icons";
 
 export type InspectorState =
@@ -82,39 +85,66 @@ function ClaimRow(props: { level: (typeof LEVEL_NAMES)[number]; held: boolean })
   );
 }
 
-function ClaimsSection({ identity }: { identity: MergedIdentity | null }) {
-  const osa = identity?.osa;
+/** The fixed four-row Held / Not held list; shared by the signed-in and signed-out Claims cards. */
+function ClaimsList({ claims }: { claims: Record<(typeof LEVEL_NAMES)[number], boolean> }) {
+  return (
+    <ul data-list="claims" className="space-y-2">
+      {LEVEL_NAMES.map((level) => (
+        <ClaimRow key={level} level={level} held={claims[level]} />
+      ))}
+    </ul>
+  );
+}
+
+function ClaimsCard({ children }: { children: ReactNode }) {
   return (
     <details data-section="claims" className={CARD} open>
       <summary className="cursor-pointer text-sm font-semibold">{CLAIMS_LABEL}</summary>
-      <div className="mt-3 space-y-3">
-        {identity === null || osa === undefined ? (
-          <p data-state="nothing_loaded" className="text-sm">
-            {NOTHING_LOADED_TEXT}
-          </p>
-        ) : (
-          <>
-            <p data-field="expiry" className="text-xs text-[var(--text-secondary)]">
-              {expiryText(identity)}
-            </p>
-            <p className="text-xs text-[var(--text-secondary)]">{FRESHNESS_LINE}</p>
-            <ul data-list="claims" className="space-y-2">
-              {LEVEL_NAMES.map((level) => (
-                <ClaimRow key={level} level={level} held={osa.claims[level]} />
-              ))}
-            </ul>
-            {osa.last_attempt !== null && (
-              <div data-section="last-attempt" className="space-y-1">
-                <h4 className={LABEL}>{lastAttemptRowLabel(identity.source)}</h4>
-                <p className="text-sm">{describeLastAttemptOutcome(osa.last_attempt.outcome)}</p>
-                <p className="text-xs">{describeAttemptedThreshold(osa.last_attempt.threshold)}</p>
-                <p className="text-xs text-[var(--text-secondary)]">{LAST_ATTEMPT_NOTE}</p>
-              </div>
-            )}
-          </>
-        )}
-      </div>
+      <div className="mt-3 space-y-3">{children}</div>
     </details>
+  );
+}
+
+function ClaimsSection({ identity }: { identity: MergedIdentity | null }) {
+  const osa = identity?.osa;
+  if (identity === null || osa === undefined) {
+    return (
+      <ClaimsCard>
+        <p data-state="nothing_loaded" className="text-sm">
+          {NOTHING_LOADED_TEXT}
+        </p>
+      </ClaimsCard>
+    );
+  }
+  return (
+    <ClaimsCard>
+      <p data-field="expiry" className="text-xs text-[var(--text-secondary)]">
+        {expiryText(identity)}
+      </p>
+      <p className="text-xs text-[var(--text-secondary)]">{FRESHNESS_LINE}</p>
+      <ClaimsList claims={osa.claims} />
+      {osa.last_attempt !== null && (
+        <div data-section="last-attempt" className="space-y-1">
+          <h4 className={LABEL}>{lastAttemptRowLabel(identity.source)}</h4>
+          <p className="text-sm">{describeLastAttemptOutcome(osa.last_attempt.outcome)}</p>
+          <p className="text-xs">{describeAttemptedThreshold(osa.last_attempt.threshold)}</p>
+          <p className="text-xs text-[var(--text-secondary)]">{LAST_ATTEMPT_NOTE}</p>
+        </div>
+      )}
+    </ClaimsCard>
+  );
+}
+
+/** Logged out: no session and no token, so every level is simply not held. No fetch, no age data. */
+function SignedOutClaims() {
+  console.log("[debug] inspector: signed out, rendering default all-not-held claims");
+  return (
+    <ClaimsCard>
+      <ClaimsList claims={NO_LEVELS_HELD} />
+      <p data-state="signed_out" className="text-sm">
+        {SIGNED_OUT_TEXT}
+      </p>
+    </ClaimsCard>
   );
 }
 
@@ -210,6 +240,7 @@ function LoadedView(props: { identity: MergedIdentity | null; verifications: Ver
       </details>
 
       <DecodedTokensSection />
+      <DemoResetSection />
     </div>
   );
 }
@@ -217,18 +248,21 @@ function LoadedView(props: { identity: MergedIdentity | null; verifications: Ver
 export function IdentityPanelContent(props: { state: InspectorState; onRetry: () => void }) {
   const { state, onRetry } = props;
   if (state.kind === "signed_out") {
-    return <p data-state="signed_out" className="text-sm">Sign in to see your identity</p>;
+    return <SignedOutClaims />;
   }
   if (state.kind === "loading") {
     return <p data-state="loading" className="text-sm text-[var(--text-secondary)]">Loading</p>;
   }
   if (state.kind === "error") {
     return (
-      <div data-state="error" className={CARD}>
-        <p className="text-sm">Could not load your identity details.</p>
-        <button type="button" onClick={onRetry} className="rounded border px-3 py-1 text-sm">
-          Retry
-        </button>
+      <div className="space-y-4">
+        <div data-state="error" className={CARD}>
+          <p className="text-sm">Could not load your identity details.</p>
+          <button type="button" onClick={onRetry} className="rounded border px-3 py-1 text-sm">
+            Retry
+          </button>
+        </div>
+        <DemoResetSection />
       </div>
     );
   }

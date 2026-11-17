@@ -4,7 +4,8 @@
  * storefront/components/IdentityInspector.tsx
  *
  * Header slide-out panel showing the signed-in user's own real token facts
- * from GET /api/identity (docs/slice2a-design-note.md Decision 8).
+ * from GET /api/identity (docs/slice2a-design-note.md Decision 8). When logged
+ * out it makes no request and shows the Claims card with every level not held.
  * Informational only; never decides access. Fetches when the panel opens
  * and again when the window regains focus while open; never while closed.
  * Content rendering lives in IdentityPanelContent.tsx.
@@ -14,9 +15,10 @@ import { ChevronLeftIcon, ShieldIcon } from "./icons";
 import { IdentityPanelContent, type InspectorState } from "./IdentityPanelContent";
 import { loadIdentity } from "@/lib/auth/identityClient";
 
-export function IdentityInspector() {
+export function IdentityInspector({ isLoggedIn }: { isLoggedIn: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
   const [state, setState] = useState<InspectorState>({ kind: "loading" });
+  const shownState: InspectorState = isLoggedIn ? state : { kind: "signed_out" };
 
   const refresh = useCallback(async () => {
     const next = await loadIdentity();
@@ -24,7 +26,8 @@ export function IdentityInspector() {
   }, []);
 
   useEffect(() => {
-    if (!isOpen) {
+    if (!isOpen || !isLoggedIn) {
+      console.log(`[debug] inspector: not fetching open=${isOpen} loggedIn=${isLoggedIn}`);
       return;
     }
     refresh();
@@ -32,7 +35,7 @@ export function IdentityInspector() {
     return () => {
       window.removeEventListener("focus", refresh);
     };
-  }, [isOpen, refresh]);
+  }, [isOpen, isLoggedIn, refresh]);
 
   function retry() {
     setState({ kind: "loading" });
@@ -74,7 +77,7 @@ export function IdentityInspector() {
               <ChevronLeftIcon className="w-5 h-5" />
             </button>
           </div>
-          {isOpen && <IdentityPanelContent state={state} onRetry={retry} />}
+          {isOpen && <IdentityPanelContent state={shownState} onRetry={retry} />}
         </div>
       </div>
     </>

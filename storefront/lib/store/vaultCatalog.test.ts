@@ -86,7 +86,7 @@ test("every Vault item has an explicit label equal to the label the configured V
 
 test("every Vault imageUrl exists on disk under public/", () => {
   for (const item of raw) {
-    assert.match(String(item.imageUrl), /^\/images\/vault\/[a-z0-9-]+\.png$/);
+    assert.match(String(item.imageUrl), /^\/images\/vault\/[A-Za-z0-9._-]+\.(png|jpg|jpeg)$/);
     assert.equal(existsSync(path.join(root, "public", String(item.imageUrl))), true, String(item.imageUrl));
   }
 });

@@ -10,6 +10,7 @@
 
 export const NOTHING_LOADED_TEXT =
   "Nothing loaded yet. Details appear here after you visit an area that uses them.";
+export const SIGNED_OUT_TEXT = "";
 export const FRESHNESS_LINE = "Cached, as of last refresh";
 export const CLAIMS_LABEL = "Claims";
 export const VERIFICATION_RECORDS_LABEL = "Verification Records";
@@ -79,3 +80,16 @@ export const DECODED_LOADING_TEXT = "Loading";
 export const DECODED_ERROR_TEXT = "Could not load the decoded tokens.";
 export const DECODED_EMPTY_TEXT = "No tokens are cached yet.";
 export const COPY_DECODED_LABEL = "Copy decoded JSON";
+
+// Demo Reset (concept demo only): clears the signed-in user's own age verification so it can be re-run.
+export const DEMO_RESET_LABEL = "Demo Reset";
+export const DEMO_RESET_BUTTONS = [
+  { target: "16", text: "Clear 16" },
+  { target: "18", text: "Clear 18" },
+  { target: "all", text: "Clear All" },
+] as const;
+export const DEMO_RESET_ERRORS = {
+  rate_limited: "Too many requests just now. Please wait a few seconds and try again.",
+  not_configured: "Demo Reset is not set up on this server.",
+  failed: "Could not clear. Please try again.",
+} as const;

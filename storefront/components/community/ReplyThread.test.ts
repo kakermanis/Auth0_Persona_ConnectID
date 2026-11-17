@@ -37,14 +37,10 @@ test("reply text renders as escaped plain text, never as HTML", () => {
   assert.doesNotMatch(html, /<b>seeded/);
 });
 
-test("the reply box: textarea capped at 500, a submit button, and the exact demonstration statement beside it", () => {
+test("the reply box: textarea capped at 500, and a submit button", () => {
   const html = render();
   assert.match(html, /<textarea[^>]*maxLength="500"/);
   assert.match(html, /<button[^>]*type="submit"/);
-  assert.ok(html.includes("This is a demonstration. Replies you write stay in your browser, are not saved and are not shared with anyone."));
-  const box = html.indexOf("<textarea");
-  const statement = html.indexOf("This is a demonstration");
-  assert.ok(Math.abs(statement - box) < 800, "statement is adjacent to the reply box");
 });
 
 test("no network, storage or HTML injection in the component source", () => {
