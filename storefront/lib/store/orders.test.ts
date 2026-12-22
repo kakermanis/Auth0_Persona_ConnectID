@@ -1,6 +1,6 @@
 /**
  * Unit tests for orders.ts#createOrder, against the Slice 1b test plan
- * (docs/slice1b-test-plan.md, Area 3).
+ * (docs/implementation/slice1b-test-plan.md, Area 3).
  *
  * Run with: node --test lib/store/orders.test.ts
  */

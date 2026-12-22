@@ -2,7 +2,7 @@
  * storefront/lib/community/posts.ts
  *
  * Plain, framework-agnostic loader for the mock community feed
- * (docs/slice2b-design-note.md Decision 2). No Next.js imports, so a future
+ * (docs/implementation/slice2b-design-note.md Decision 2). No Next.js imports, so a future
  * MCP server can import it unchanged. Mirrors lib/store/catalog.ts: fail
  * loudly (PostsDataError) on a missing or malformed file, never render junk.
  *

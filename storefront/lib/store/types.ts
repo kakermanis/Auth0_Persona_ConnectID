@@ -1,7 +1,7 @@
 /**
  * Shared domain types for storefront/lib/store/*.
  *
- * Per docs/slice1a-design-note.md ("Open questions / risks"): CartItem/Order
+ * Per docs/implementation/slice1a-design-note.md ("Open questions / risks"): CartItem/Order
  * types were intentionally left unspecified in the design note and are
  * defined here during Slice 1b implementation so that both the Next.js
  * storefront (now) and the Slice 3c MCP server (later) import the same
@@ -41,7 +41,7 @@ export interface CatalogItem {
   /**
    * Minimum verification claim required to view/purchase this item.
    * Optional in the on-disk schema (an item may omit it), but per the
-   * agreed content-authoring convention (docs/slice1a-design-note.md
+   * agreed content-authoring convention (docs/implementation/slice1a-design-note.md
    * "Implications for Slice 1b"), Tier 0 items should explicitly set this
    * to `'none'` rather than omit it, so "explicitly Tier 0" and "forgot to
    * label it" remain distinguishable. catalog.ts still defends against the
@@ -53,7 +53,7 @@ export interface CatalogItem {
    * "/images/catalog/book-manga-flamewing-vol1.svg"), served from
    * storefront/public/images/catalog/ — Next.js's standard `public/`
    * directory, per solution-architect's Slice 1.5 decision (see
-   * docs/slice1_5-notes.md, Decision 1). Required, not optional: every
+   * docs/implementation/slice1_5-notes.md, Decision 1). Required, not optional: every
    * catalog item must have a real image (even if a generated placeholder)
    * rather than a silent fallback — an omission here is an authoring
    * mistake that should be loud, consistent with the secure-by-default
@@ -62,7 +62,7 @@ export interface CatalogItem {
    * .svg, .jpg, etc. — always read the actual value, never hardcode one).
    */
   imageUrl: string;
-  /** Vault items only: the classification badge text, displayed as authored (docs/slice3b-design-note.md). */
+  /** Vault items only: the classification badge text, displayed as authored (docs/implementation/slice3b-design-note.md). */
   rating?: string;
   /** Vault items only: an optional advisory line, displayed as authored. */
   contentAdvisory?: string;
@@ -73,7 +73,7 @@ export interface CatalogItem {
  * Next.js route from session claims, or — in Slice 3c — an MCP tool from
  * validated bearer-token claims) from claims it actually holds — never a
  * caller-supplied tier number. Slice 1b only ever constructs `{}`, since no
- * age-verification claims exist yet (docs/slice1a-design-note.md).
+ * age-verification claims exist yet (docs/implementation/slice1a-design-note.md).
  */
 export interface VerificationContext {
   tier1?: "16plus_estimated" | "16plus_verified";

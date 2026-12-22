@@ -11,7 +11,7 @@
  *
  * resolveUserId() returns the Auth0 `sub` claim from the current session,
  * byte-for-byte, case-sensitive, unmodified — per
- * docs/slice1a-design-note.md's "Consistent user identification across
+ * docs/implementation/slice1a-design-note.md's "Consistent user identification across
  * channels" decision, this exact string is what lib/store's carts.ts and
  * orders.ts key on, and what a future Slice 3c MCP bearer token's `sub`
  * claim must match for the same account. Only one Auth0 connection
@@ -45,7 +45,7 @@ export async function resolveUserId(): Promise<string | null> {
 
 /**
  * Decodes a JWT's payload (base64url, middle segment) WITHOUT verifying
- * its signature. DEFERRED, ACCEPTED GAP (docs/slice2a-design-note.md
+ * its signature. DEFERRED, ACCEPTED GAP (docs/implementation/slice2a-design-note.md
  * criterion F): the token was just returned by `auth0.getAccessToken(...)`
  * from this server's own validated session, so we read claims off a token
  * we ourselves obtained from Auth0, not an externally supplied one.
@@ -70,7 +70,7 @@ export function decodeJwtPayloadUnverified(token: string): DecodedAccessTokenCla
 
 /**
  * CACHED-ONLY read of the audience tokens already held in the session
- * cookie, for the Identity Inspector (docs/slice2a-design-note.md Decision
+ * cookie, for the Identity Inspector (docs/implementation/slice2a-design-note.md Decision
  * 8). Uses auth0.getSession() (cookie decrypt, no network). It NEVER calls
  * getAccessToken: no refresh, no Action run, no cookie write.
  *
@@ -126,7 +126,7 @@ export async function readCachedOsaRecord(): Promise<unknown> {
 }
 
 /**
- * Guard outcome for a gated route (docs/slice2a-design-note.md Decision 2):
+ * Guard outcome for a gated route (docs/implementation/slice2a-design-note.md Decision 2):
  *   - "unauthenticated": no session; the page renders the same page (i)
  *     flow (login first, via the SDK /auth/login).
  *   - "unverified": session, but the audience token does not prove the

@@ -2,7 +2,7 @@
  * storefront/components/ProductDetail.tsx
  *
  * Shared product detail view for /catalog/[id] and /vault/[id]: one
- * implementation taking a base path (docs/slice3b-design-note.md Decision
+ * implementation taking a base path (docs/implementation/slice3b-design-note.md Decision
  * 3). Rated (Vault) items also show the badge and advisory line. Server
  * component; the add button is the shared AddToCartButton.
  */

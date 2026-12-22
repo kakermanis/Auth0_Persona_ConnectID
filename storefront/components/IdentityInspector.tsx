@@ -4,7 +4,7 @@
  * storefront/components/IdentityInspector.tsx
  *
  * Header slide-out panel showing the signed-in user's own real token facts
- * from GET /api/identity (docs/slice2a-design-note.md Decision 8). When logged
+ * from GET /api/identity (docs/implementation/slice2a-design-note.md Decision 8). When logged
  * out it makes no request and shows the Claims card with every level not held.
  * Informational only; never decides access. Fetches when the panel opens
  * and again when the window regains focus while open; never while closed.

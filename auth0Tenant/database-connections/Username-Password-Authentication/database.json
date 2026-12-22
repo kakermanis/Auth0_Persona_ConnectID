@@ -5,14 +5,6 @@
       "return_enroll_settings": true
     },
     "import_mode": false,
-    "customScripts": {
-      "change_password": "./change_password.js",
-      "create": "./create.js",
-      "delete": "./delete.js",
-      "get_user": "./get_user.js",
-      "login": "./login.js",
-      "verify": "./verify.js"
-    },
     "passwordPolicy": "good",
     "passkey_options": {
       "challenge_ui": "both",
@@ -66,9 +58,6 @@
     "Username-Password-Authentication"
   ],
   "enabled_clients": [
-    "Default App",
-    "Demo Platform Management",
-    "Kitsune Kollectables Storefront",
-    "Storytime"
+    "Kitsune Storefront"
   ]
 }

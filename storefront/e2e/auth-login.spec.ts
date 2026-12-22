@@ -1,7 +1,7 @@
 /**
  * e2e/auth-login.spec.ts
  *
- * Area 4 of docs/slice1b-test-plan.md — the one part of the Slice 1b test
+ * Area 4 of docs/implementation/slice1b-test-plan.md — the one part of the Slice 1b test
  * plan that requires a real browser driving the real Auth0 Universal
  * Login redirect/callback cycle against the real tenant (not mocked).
  * Everything mockable at the resolveUserId()/buildVerificationContext()
@@ -100,7 +100,7 @@ test("logging in a second time (fresh browser context) resolves to the same user
   const subB = await getProfileSub(pageB);
   await contextB.close();
 
-  // Exact, case-sensitive match — per docs/slice1a-design-note.md's
+  // Exact, case-sensitive match — per docs/implementation/slice1a-design-note.md's
   // "Consistent user identification across channels" decision, lib/store
   // treats this string as an opaque key; it must not be a new/different
   // identifier per login.

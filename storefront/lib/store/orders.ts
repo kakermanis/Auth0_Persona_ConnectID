@@ -2,7 +2,7 @@
  * storefront/lib/store/orders.ts
  *
  * Plain, framework-agnostic mock order-creation module. Per
- * docs/slice1a-design-note.md ("Checkout / Cart") — note the signature is
+ * docs/implementation/slice1a-design-note.md ("Checkout / Cart") — note the signature is
  * `createOrder(userId)`, NOT `createOrder(userId, cartItems)`: checkout
  * reads the user's persisted cart via carts.ts#getCart, builds a mock
  * order from its contents, clears the cart via carts.ts#clearCart, and
@@ -38,7 +38,7 @@ class EmptyCartError extends Error {
 }
 
 /**
- * The exact refusal text (docs/slice3b-design-note.md Decision 4). Neutral:
+ * The exact refusal text (docs/implementation/slice3b-design-note.md Decision 4). Neutral:
  * it gives no age, estimate, outcome or reason beyond access not being
  * confirmed.
  */

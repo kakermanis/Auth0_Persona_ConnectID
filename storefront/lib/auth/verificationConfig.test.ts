@@ -1,7 +1,7 @@
 /**
  * Tests for verificationConfig.ts: the pure per-level guard config registry
- * (docs/slice2a-design-note.md Decision 1 "Consumer check", Decision 3
- * THRESHOLDS; docs/slice2a-ii-test-plan.md Seam 4 config validation).
+ * (docs/implementation/slice2a-design-note.md Decision 1 "Consumer check", Decision 3
+ * THRESHOLDS; docs/implementation/slice2a-ii-test-plan.md Seam 4 config validation).
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";

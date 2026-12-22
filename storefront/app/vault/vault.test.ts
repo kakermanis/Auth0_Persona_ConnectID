@@ -1,6 +1,6 @@
 /**
  * Tests for /vault (catalogue grid) and /vault/[id] (detail)
- * (docs/slice3b-design-note.md Decisions 2, 3 and 5a, Tests 3, 3a, 6). The
+ * (docs/implementation/slice3b-design-note.md Decisions 2, 3 and 5a, Tests 3, 3a, 6). The
  * guard is mocked at lib/auth/session; the vault loader is spied on to
  * prove gated data is read only after the guard says verified.
  */

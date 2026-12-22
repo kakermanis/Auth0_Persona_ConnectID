@@ -5,7 +5,7 @@
  *
  * Shared product card for the store catalog (/catalog) and the Vault
  * (/vault): one implementation that takes a base path, so the Vault does
- * not carry a copy (docs/slice3b-design-note.md Decision 3). A rated item
+ * not carry a copy (docs/implementation/slice3b-design-note.md Decision 3). A rated item
  * (Vault only) also shows the "R18+" badge and the "Consumer advice: ..."
  * line; items without a rating render exactly as before.
  *
@@ -13,7 +13,7 @@
  * docs/buildPlan.md): shows the item's image and an "Add to Cart" button
  * directly on the card, in addition to the existing "View details" link.
  *
- * Per docs/slice1_5-notes.md Decision 3: now uses the unified useCart() hook,
+ * Per docs/implementation/slice1_5-notes.md Decision 3: now uses the unified useCart() hook,
  * which handles both authenticated and anonymous carts transparently.
  * Add-to-cart works immediately without requiring login — items are stored
  * in localStorage if anonymous and will be merged when the user logs in.

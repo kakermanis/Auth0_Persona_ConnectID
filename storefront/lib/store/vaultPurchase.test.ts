@@ -1,5 +1,5 @@
 /**
- * Tests for Vault purchase rules (docs/slice3b-design-note.md Decision 4,
+ * Tests for Vault purchase rules (docs/implementation/slice3b-design-note.md Decision 4,
  * Tests 4 and 5): createOrder re-checks every line with a fresh
  * server-built context per call and refuses the whole order if any line is
  * not allowed. The context builder is injected, so lib/store stays free of

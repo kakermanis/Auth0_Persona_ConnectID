@@ -3,7 +3,7 @@
  *
  * *** NOT lib/store *** - caller-side seam for reading the namespaced OSA
  * claims off a decoded audience access-token payload. Per
- * docs/slice2a-design-note.md Decision 1 and docs/solutionArchitecture.md
+ * docs/implementation/slice2a-design-note.md Decision 1 and docs/solutionArchitecture.md
  * Principles 4, 8, 9:
  *
  *   - `acr`/`amr` are Auth0-reserved and never set literally; the data lives
@@ -22,7 +22,7 @@
 
 import type { LevelName, Threshold } from "@/lib/auth/verificationConfig";
 
-/** Namespaced OSA claim names, per slice2a-design-note.md Decision 1. */
+/** Namespaced OSA claim names, per docs/implementation/slice2a-design-note.md Decision 1. */
 const NS = "https://claims.kitsunekollective.demo/osa/";
 export const OSA_CLAIMS_CLAIM = `${NS}claims`;
 export const OSA_LAST_ATTEMPT_CLAIM = `${NS}last_attempt`;

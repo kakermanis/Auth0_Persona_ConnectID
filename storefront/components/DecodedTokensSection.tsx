@@ -4,7 +4,7 @@
  * storefront/components/DecodedTokensSection.tsx
  *
  * Collapsed "Decoded Tokens" section of the Identity Inspector
- * (docs/slice2a-design-note.md Decision 8). The decoded payload
+ * (docs/implementation/slice2a-design-note.md Decision 8). The decoded payload
  * (no header, no token string, no signature) are fetched ONLY on an explicit click to
  * expand (never on panel open or window focus), held only in component
  * state, and dropped on collapse or when the panel closes (unmount). Never

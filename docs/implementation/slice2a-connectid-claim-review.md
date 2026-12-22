@@ -1,6 +1,6 @@
 # ConnectID Verification: Result Mapping and Evidence
 
-**Owner:** `oauth-oidc-jwt-specialist` (collaborating with `connectid-specialist` for ConnectID platform facts and `osa-compliance-specialist` for how the Act maps to these standards). **Scope:** how a ConnectID-completed verification is recorded (stored method value, level, and what reaches the access token and the display-only ID-token claim), why the method is provenance only, what the Sandbox inspection observed for ConnectID, and the one open fact recorded here (ConnectID accreditation). For the decisions and their rationale, see [`slice2a-design-note.md`](slice2a-design-note.md) (Decisions 1, 3, 4; Open Questions 3, 4, 7, 8); for the durable architecture, see [`solutionArchitecture.md`](solutionArchitecture.md) (Principles 4, 8, 9). Persona API detail is in [`slice2a-persona-verification.md`](slice2a-persona-verification.md) and is not restated here.
+**Owner:** `oauth-oidc-jwt-specialist` (collaborating with `connectid-specialist` for ConnectID platform facts and `osa-compliance-specialist` for how the Act maps to these standards). **Scope:** how a ConnectID-completed verification is recorded (stored method value, level, and what reaches the access token and the display-only ID-token claim), why the method is provenance only, what the Sandbox inspection observed for ConnectID, and the one open fact recorded here (ConnectID accreditation). For the decisions and their rationale, see [`slice2a-design-note.md`](slice2a-design-note.md) (Decisions 1, 3, 4; Open Questions 3, 4, 7, 8); for the durable architecture, see [`solutionArchitecture.md`](../solutionArchitecture.md) (Principles 4, 8, 9). Persona API detail is in [`slice2a-persona-verification.md`](slice2a-persona-verification.md) and is not restated here.
 
 **Status:** Mapping specified for the 16+ template and observation-supported there. `connect_id_over_18`, the failing/under-age run and the field-population guarantee remain unverified (see "Verified vs unverified"). ConnectID accreditation (design note, Open Question 3) is open. Re-signatures by `solution-architect` and `osa-compliance-specialist` against the design note are pending. Concept/demo project: production-grade items are marked "not needed for the demo".
 
@@ -83,5 +83,5 @@ Rechecked against the primary source where relied on: RFC 6749 §3.3 (scope). Th
 ## References
 
 - Design note: [`slice2a-design-note.md`](slice2a-design-note.md), Decisions 1, 3, 4; Open Questions 2, 3, 4, 7, 8.
-- Architecture: [`solutionArchitecture.md`](solutionArchitecture.md), Principles 4, 8, 9.
+- Architecture: [`solutionArchitecture.md`](../solutionArchitecture.md), Principles 4, 8, 9.
 - Persona API facts: [`slice2a-persona-verification.md`](slice2a-persona-verification.md), [`slice2a-persona-flow-confirmation.md`](slice2a-persona-flow-confirmation.md).

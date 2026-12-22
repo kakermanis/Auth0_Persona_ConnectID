@@ -5,7 +5,7 @@
  * and display-only payload decoder. Used by BOTH the Identity Inspector
  * projection and the Decoded Tokens route, so the decoded token and the
  * claims shown for it can never come from different cache entries
- * (docs/slice2a-design-note.md Decision 8). Display only: never a gate
+ * (docs/implementation/slice2a-design-note.md Decision 8). Display only: never a gate
  * input, and the payload is decoded without verifying the signature.
  */
 import type { DecodedAccessTokenClaims } from "@/lib/auth/osaClaims";

@@ -3,7 +3,7 @@
  *
  * The one home for the Collector's Vault interstitial copy and the demo
  * notice, shared by the grid page and the detail page
- * (docs/slice3b-design-note.md Decisions 2 and 3).
+ * (docs/implementation/slice3b-design-note.md Decisions 2 and 3).
  */
 import type { GatedAreaCopy } from "@/components/GatedAreaPage";
 

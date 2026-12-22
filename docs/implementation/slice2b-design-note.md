@@ -1,6 +1,6 @@
 # Slice 2b Design Note: Community Content (Mock Social Feed)
 
-**Owner:** `solution-architect` (facilitating `storefront-engineer`, `pokemon-anime-content-specialist`, `osa-compliance-specialist`, `testing-strategist`). **Scope:** the decisions for the content behind the Slice 2a `/community` gate. **Must NOT contain:** gate mechanics (see `docs/slice2a-design-note.md`), cross-slice principles (see `docs/solutionArchitecture.md`, Principle 12), or sequencing and status (see `docs/buildPlan.md`). The Vault counterpart is `docs/slice3b-design-note.md`.
+**Owner:** `solution-architect` (facilitating `storefront-engineer`, `pokemon-anime-content-specialist`, `osa-compliance-specialist`, `testing-strategist`). **Scope:** the decisions for the content behind the Slice 2a `/community` gate. **Must NOT contain:** gate mechanics (see `docs/implementation/slice2a-design-note.md`), cross-slice principles (see `docs/solutionArchitecture.md`, Principle 12), or sequencing and status (see `docs/buildPlan.md`). The Vault counterpart is `docs/implementation/slice3b-design-note.md`.
 
 **Status:** Design agreed with the owner. `osa-compliance-specialist` has approved with conditions A to C (see Compliance position). Content is authored and has passed compliance review; images, the build and release checks remain.
 
@@ -43,7 +43,7 @@ A mock feed whose replies are never shared does not meet the s 63C definition of
 ### 3. Images
 
 - Post images are local files under `storefront/public/images/community/`, at most 100 KB each. No remote images, no `next.config` remote patterns, and the catalog images are not reused.
-- They are script-generated placeholders: simple abstract or typographic cards in the app's palette (`docs/styles/`), with no text naming a real person and no real franchise artwork. A small committed node script, `storefront/scripts/generate-placeholder-art.mjs`, writes SVG cards and rasterises them to PNG with `sharp`, which is already installed as a Next.js dependency (no new dependency is added; if `sharp` were ever absent, the lightest fallback is SVG files, but `next.config.ts` records that SVG rendering caused browser problems, so PNG is preferred). The same script produces the Vault placeholders (`docs/slice3b-design-note.md`).
+- They are script-generated placeholders: simple abstract or typographic cards in the app's palette (`docs/styles/`), with no text naming a real person and no real franchise artwork. A small committed node script, `storefront/scripts/generate-placeholder-art.mjs`, writes SVG cards and rasterises them to PNG with `sharp`, which is already installed as a Next.js dependency (no new dependency is added; if `sharp` were ever absent, the lightest fallback is SVG files, but `next.config.ts` records that SVG rendering caused browser problems, so PNG is preferred). The same script produces the Vault placeholders (`docs/implementation/slice3b-design-note.md`).
 - **One file per image, replaceable by overwriting.** Each image referenced in `posts.json` is its own file with a stable, descriptive filename (for example `pull-day-holo.png`), referenced by that root-relative path. No sprite sheets, no inlined data URIs or base64 in the JSON or components, and no build-time image import, bundling or hashing that would change the URL. Placeholder filenames match `posts.json` exactly, extension included. The owner replaces an image by overwriting the file under the same name and extension; no code or JSON change is needed. A replacement with a different extension (for example `.jpeg`, as the catalog images use) needs the JSON edited, so the owner should export replacements as PNG.
 - **The four Community images** (800 x 450 PNG, typographic or simple-shape cards in the app palette, no figures or real franchise art; the generator renders each from this table):
 
@@ -75,7 +75,7 @@ The gate exists because of the social interaction, not because the content is ma
 - No sexual or suggestive content, no graphic violence, no slurs or strong profanity, no self-harm or drug content, no gambling or real-money trading, no politics.
 - No real people, real usernames, personal details, links, or requests to contact someone off-platform.
 - No R18+ product talk (that belongs behind the Vault gate).
-- Invented titles and names only, consistent with `docs/slice1b-catalog-content-note.md`.
+- Invented titles and names only, consistent with `docs/implementation/slice1b-catalog-content-note.md`.
 
 Because replies are never persisted or shared, no moderation pipeline is built (YAGNI). Condition C above reopens this if replies are ever shared.
 

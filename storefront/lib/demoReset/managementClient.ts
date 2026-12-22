@@ -3,7 +3,7 @@
  *
  * DEMO ONLY, and the single documented exception to the "no Management API
  * in the website" boundary (lib/auth/designBoundary.test.ts; see
- * docs/slice2a-design-note.md). Used solely by POST /api/demo-reset so the
+ * docs/implementation/slice2a-design-note.md). Used solely by POST /api/demo-reset so the
  * owner can clear the LOGGED-IN user's own verification metadata and re-run
  * age verification. Plain fetch, no SDK. Credentials come from server-only
  * env (AUTH0_MGMT_CLIENT_ID / AUTH0_MGMT_CLIENT_SECRET) and are never logged

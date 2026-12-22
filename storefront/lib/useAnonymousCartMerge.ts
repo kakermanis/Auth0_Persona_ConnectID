@@ -6,7 +6,7 @@
  * Client-side effect hook that merges an anonymous (localStorage) cart into
  * the authenticated server-side cart on login.
  *
- * Per docs/slice1_5-notes.md Decision 3:
+ * Per docs/implementation/slice1_5-notes.md Decision 3:
  *   - Trigger: On mount or when auth state changes, check if authenticated
  *     AND localStorage non-empty.
  *   - Execution: For each item in localStorage, call POST /api/cart once.

@@ -3,7 +3,7 @@
  *
  * DEMO ONLY. Pure edits for the "Demo Reset" panel section (no network, no
  * SDK, no Next.js). Works on the app_metadata.osa object the Post-Login
- * Action writes (docs/slice2a-design-note.md Decision 1):
+ * Action writes (docs/implementation/slice2a-design-note.md Decision 1):
  *   { verifications: [ { level, ... } ], last_attempts: { "16plus"?, "18plus"? } }
  * The Management API replaces a root app_metadata key wholesale, so these
  * helpers return the complete new osa value (or null to delete it).

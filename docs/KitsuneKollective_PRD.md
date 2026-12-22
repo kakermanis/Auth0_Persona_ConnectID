@@ -2,6 +2,8 @@
 
 **Owner:** human-authored (project author). **Scope:** original product requirements and target architecture. Where `docs/solutionArchitecture.md` states a different current design, that document governs; this PRD is not edited to match.
 
+> **Disclaimer:** This is a concept/demo requirements document, not a production specification, and the design it describes is not production-ready. The statutory references in it (including section numbers and penalty figures under the *Online Safety Act 2021* (Cth)) are the author's own personal research. They are not legal advice and are not authoritative, and they must be independently confirmed by the reader against the legislation itself and with a qualified legal adviser; the figures in Section 1 were checked against the Federal Register of Legislation on 2026-12-22 (see Sources at the end of this document), but that check was not made by a lawyer and the law may since have changed. Statements about compliance describe the intent of the demo, not a legal conclusion. This document does not represent the views of, and is not endorsed by, any employer, vendor (including Auth0, Persona or ConnectID) or regulator.
+
 ## **1. Executive Summary & Statutory Regulatory Matrix**
 
 Kitsune Kollectables is a high-performance Anime and Pokémon retail and community web application engineered to demonstrate how **Auth0 CIAM**, **Persona**, and **ConnectID** deliver end-to-end compliance with Australia's **Online Safety Act 2021 (Cth)** (OSA). The platform implements a 3-tier progressive access architecture to maximize e-commerce conversion while enforcing statutory age-gating, zero-PII data retention, and defense-in-depth authorization across web routes, backend REST APIs, and Agentic AI Model Context Protocol (MCP) tool calls.
@@ -22,7 +24,7 @@ flowchart TD
     T2["**COLLECTOR'S VAULT (Tier 2)**
     Function: R18+ Japanese Games, Uncut Media & Adult Collectibles
     OSA Classification: Class 2 Material (Part 9 - Restricted Access)
-    Age Gate: 18+ Restricted Access System (Section 107 / 108)
+    Age Gate: 18+ Restricted Access System (class 2 material defined in s 107; system declared under s 108(1), Declaration 2022)
     Method: High-Assurance Verification (Persona / ConnectID)"]
 
     T0 -->|"Step-Up Auth: User Requests Social Features"| T1
@@ -33,10 +35,10 @@ flowchart TD
 
 | Regulatory Provision | Statutory Trigger | Architecture & UX Implementation | Statutory Penalty Risk |
 | :---- | :---- | :---- | :---- |
-| **Part 4A, s 63D** | Minimum age requirement (16+) for social media services | Step-up auth gates Tier 1 (Lounge) behind 16+ verification via Auth0 Post-Login Action. | Up to **$54.6M AUD** (30,000 corporate penalty units) |
-| **Part 4A, s 63DB** | Prohibition on mandatory Digital ID / Govt ID without non-govt options | Direct redirect to Persona Hosted UI offering side-by-side selection of ConnectID (Bank ID) and Persona Facial Estimation. | Up to **$54.6M AUD** (30,000 corporate penalty units) |
-| **Part 4A, s 63F** | Mandatory immediate destruction of age verification PII | Auth0 stores zero raw PII. `app_metadata` persists strictly boolean flags, Inquiry IDs, methods, and timestamps. | Up to **$50.0M AUD** (or 30% turnover under Privacy Act s 13) |
-| **Part 9, s 108** | Class 2 Material (R18+) Restricted Access System enforcement | Step-up auth gates Tier 2 (Vault) behind high-assurance 18+ verification check. | Industry code/standard breach (up to **$7.825M AUD**) |
+| **Part 4A, s 63D** | Minimum age requirement (16+) for social media services | Step-up auth gates Tier 1 (Lounge) behind 16+ verification via Auth0 Post-Login Action. | Up to **$109.2M AUD** for a body corporate (300,000 units, being 5 x 60,000; $21.84M otherwise; $364 per penalty unit): [verified figures](online-safety-act-summary.md#4-legal-regulatory--commercial-impact-summary) |
+| **Part 4A, s 63DB** | Prohibition on collecting government-issued ID, or using an accredited Digital ID service, for s 63D age assurance, unless reasonable alternative means (not involving either) are provided (s 63DB(1)-(2)) | Direct redirect to Persona Hosted UI offering side-by-side selection of ConnectID (Bank ID) and Persona Facial Estimation. | Up to **$109.2M AUD** for a body corporate (300,000 units; 60,000 units = $21.84M otherwise): [verified figures](online-safety-act-summary.md#4-legal-regulatory--commercial-impact-summary) |
+| **Part 4A, s 63F** | Destruction of age verification personal information after it has been used or disclosed for the permitted purpose (s 63F(3)(a)) | Auth0 stores zero raw PII. `app_metadata` persists strictly boolean flags, Inquiry IDs, methods, and timestamps. | Deemed interference with privacy (s 63F(3)(b)); under Privacy Act s 13G (serious), a body corporate faces the greatest of **$50M AUD**, 3 x benefit, or 30% of adjusted turnover (if the benefit cannot be determined); otherwise s 13H, 2,000 units: [verified figures](online-safety-act-summary.md#4-legal-regulatory--commercial-impact-summary) |
+| **Part 9, s 108** | Class 2 Material (R18+): s 107 defines the material; s 108(1) lets the Commissioner declare restricted access systems (Declaration 2022); the obligation to restrict access arises from a remedial notice (s 119) or the registered Age-Restricted Material Codes | Step-up auth gates Tier 2 (Vault) behind high-assurance 18+ verification check. | Section 108 itself carries no penalty. Failing a Commissioner direction to comply with a code (s 143(2)) or breaching an industry standard (s 146(1)): 60,000 units, up to **$109.2M AUD** for a body corporate; non-compliance with a remedial notice (s 121): 6,000 units: [verified figures](online-safety-act-summary.md#4-legal-regulatory--commercial-impact-summary) |
 
 ## **2. High-Level Component Architecture & User Story Mapping**
 
@@ -197,7 +199,7 @@ At a glance, `scope` (`read:community_lounge write:community_lounge access:colle
 * **`scope` is an authorization grant.** It is the OAuth 2.0-defined mechanism for expressing what the access token's bearer is permitted to *do* against the resource server, per [RFC 6749 §3.3](https://www.rfc-editor.org/rfc/rfc6749#section-3.3). API middleware should check `scope` alone to authorize a request — this is exactly the pattern in [5.3](#53-api-middleware-defense-in-depth), which returns `error="insufficient_scope"`.
 * **The namespaced claims are assurance facts, not grants.** They record *which age-verification levels were actually satisfied*, independent of any resource being requested. `acr` (per [OIDC Core §2](https://openid.net/specs/openid-connect-core-1_0.html)) only ever reports the single Authentication Context Class Reference reached by the *current* authentication event. Because a user can hold multiple verification levels concurrently (e.g. both `16plus_verified` and `18plus_verified` from the [4.2](#42-statutory-zero-pii-persistence-model-section-63f) `app_metadata` model), `acr` alone can't expose that — the per-level claims can. Auth0's [Create Custom Claims](https://auth0.com/docs/secure/tokens/json-web-tokens/create-custom-claims) guidance requires exactly this collision-resistant URL-namespaced shape for claims like these, per the "Private Claim Names" convention in [RFC 7519 §4.3](https://www.rfc-editor.org/rfc/rfc7519.html#section-4.3).
 
-Collapsing them into `scope` would conflate "was 18+ verified" (a durable, re-checkable statutory fact under Section 63F) with "is this token allowed to call this endpoint right now" (a token-lifetime grant). Keeping them separate lets the Inspector Panel's Tab 2 Statutory Compliance Matrix ([Section 7](#7-slide-out-inspector--telemetry-panel)) demonstrate regulatory compliance directly from verifiable claims, without relying on `scope` — which can be re-derived, narrowed, or omitted per API call and is not itself evidence of statutory age verification.
+Collapsing them into `scope` would conflate "was 18+ verified" (a durable, re-checkable record of the verification outcome, retained as non-PII under the s 63F destruction duty) with "is this token allowed to call this endpoint right now" (a token-lifetime grant). Keeping them separate lets the Inspector Panel's Tab 2 Statutory Compliance Matrix ([Section 7](#7-slide-out-inspector--telemetry-panel)) demonstrate regulatory compliance directly from verifiable claims, without relying on `scope` — which can be re-derived, narrowed, or omitted per API call and is not itself evidence of statutory age verification.
 
 ### **5.3 API Middleware Defense-in-Depth**
 
@@ -232,4 +234,8 @@ The storefront includes a persistent slide-out Inspector Drawer managed by a glo
   * Shows **Section 63D** compliance status when visiting `/lounge`.
   * Shows **Section 63DB** compliance status by displaying non-government alternative rights.
   * Shows **Section 63F** compliance verification proving zero raw PII is retained in local storage, cookies, or Auth0 metadata.
-  * Shows **Section 108** Restricted Access System status when visiting `/vault`.
+  * Shows the Restricted Access System status (s 108(1) declaration) when visiting `/vault`.
+
+## **Sources**
+
+The statutory figures and section references in Section 1 (penalty-unit value of $364 from 1 July 2026, penalty units for ss 63D, 63DB, 143, 146 and 121, the Privacy Act ss 13G and 13H maxima, and the current *Online Safety Act 2021* compilation C2026C00552) were verified against the Federal Register of Legislation and eSafety on 2026-12-22. The citations, URLs and arithmetic are kept in one place, [docs/online-safety-act-summary.md, Section 6 (Sources)](online-safety-act-summary.md#6-sources-and-statutory-references), and are not repeated here.

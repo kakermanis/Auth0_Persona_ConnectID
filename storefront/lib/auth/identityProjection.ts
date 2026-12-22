@@ -2,7 +2,7 @@
  * storefront/lib/auth/identityProjection.ts
  *
  * Pure allowlist projection for the Identity Inspector (no SDK or Next.js
- * imports), per docs/slice2a-design-note.md Decision 8 and
+ * imports), per docs/implementation/slice2a-design-note.md Decision 8 and
  * docs/solutionArchitecture.md Principle 11. Turns the cached audience
  * tokens into the display-only body of GET /api/identity.
  *

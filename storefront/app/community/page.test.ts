@@ -1,7 +1,7 @@
 /**
  * Page tests for /community (Slice 2a-ii), against
- * docs/slice2a-design-note.md Decision 2 (pages (i)/(iii), verified view),
- * criteria B and G, and docs/slice2a-ii-test-plan.md Seam 5. Static
+ * docs/implementation/slice2a-design-note.md Decision 2 (pages (i)/(iii), verified view),
+ * criteria B and G, and docs/implementation/slice2a-ii-test-plan.md Seam 5. Static
  * assertions on rendered markup; the guard is mocked at lib/auth/session.
  * Page (ii) is intentionally not built and not tested.
  */

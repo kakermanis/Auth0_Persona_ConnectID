@@ -1,0 +1,10 @@
+{
+  "client_id": "Kitsune Storefront",
+  "audience": "https://api.kitsunekollective.demo/vault",
+  "scope": [
+    "status:collectors_vault",
+    "access:collectors_vault"
+  ],
+  "subject_type": "user",
+  "allow_all_scopes": false
+}

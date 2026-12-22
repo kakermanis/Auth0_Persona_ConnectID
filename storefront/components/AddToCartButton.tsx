@@ -7,7 +7,7 @@ import { useCart } from "@/lib/useCart";
 /**
  * Client component: adds an item to the user's cart.
  *
- * Per docs/slice1_5-notes.md Decision 3: uses the unified useCart() hook,
+ * Per docs/implementation/slice1_5-notes.md Decision 3: uses the unified useCart() hook,
  * which handles both authenticated (API) and anonymous (localStorage) modes.
  * Add-to-cart works immediately without requiring login — items are stored
  * in localStorage if anonymous and will be merged when the user logs in.

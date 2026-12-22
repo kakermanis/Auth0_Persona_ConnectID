@@ -1,7 +1,7 @@
 /**
  * Unit tests for osaClaims.ts (Slice 2a-ii), against
- * docs/slice2a-design-note.md Decision 1 (four booleans, token already
- * carries the closure) and docs/slice2a-ii-test-plan.md Seam 4 / section 6.
+ * docs/implementation/slice2a-design-note.md Decision 1 (four booleans, token already
+ * carries the closure) and docs/implementation/slice2a-ii-test-plan.md Seam 4 / section 6.
  *
  * The consumer does NOT re-derive hierarchy: hasLevelClaim reads exactly
  * osa/claims[level] === true.

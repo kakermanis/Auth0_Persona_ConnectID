@@ -1,6 +1,6 @@
 /**
  * Tests for identityProjection.ts and identityLabels.ts (pure), per
- * docs/slice2a-design-note.md Decision 8.
+ * docs/implementation/slice2a-design-note.md Decision 8.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";

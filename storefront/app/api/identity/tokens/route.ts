@@ -2,7 +2,7 @@
  * GET /api/identity/tokens
  *
  * Decoded Tokens for the Identity Inspector: the documented exception to the
- * projection allowlist (docs/slice2a-design-note.md Decision 8). The SERVER
+ * projection allowlist (docs/implementation/slice2a-design-note.md Decision 8). The SERVER
  * decodes the user's own cached audience ACCESS token and returns its payload
  * only, on an explicit click in the panel: never the token
  * string, never the signature, never the refresh or id token. Session

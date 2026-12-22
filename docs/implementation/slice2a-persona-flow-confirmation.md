@@ -1,7 +1,7 @@
 # Slice 2a: Persona API Flow Confirmation
 
-**Owner:** `persona-specialist`. **Scope:** Persona API facts the Slice 2a Auth0 Post-Login Action depends on: inquiry creation, hand-off to Persona, `/continue` return, server-side inquiry fetch, status semantics, validation inputs, and what the API does and does not expose for method and age outcome. For the design and decisions see `docs/slice2a-design-note.md` (sections "Verification model, stored record, and token contract", "Step-up flow: Action-orchestrated, website decides from token claims", "Persona configuration: per age threshold, config-only extension", and "Acceptance Criteria"); for the method-to-level mapping, field paths and open items see `docs/slice2a-persona-verification.md`.  
-**Status:** Documented API facts confirmed against current Persona docs (version 2026-09-29, checked 2026-10-14). The `auth0-verify` hand-off endpoint is expert-supplied and unconfirmed (section 1). Response shape for the selfie and ConnectID paths on the 16+ template observed in the Sandbox; the 18+ ConnectID path is confirmed working live on the demo tenant (the Action reads `connect_id_over_18`); the 18+ selfie path, failing or under-age runs and government ID are unobserved and tracked in `docs/slice2a-persona-verification.md`.
+**Owner:** `persona-specialist`. **Scope:** Persona API facts the Slice 2a Auth0 Post-Login Action depends on: inquiry creation, hand-off to Persona, `/continue` return, server-side inquiry fetch, status semantics, validation inputs, and what the API does and does not expose for method and age outcome. For the design and decisions see `docs/implementation/slice2a-design-note.md` (sections "Verification model, stored record, and token contract", "Step-up flow: Action-orchestrated, website decides from token claims", "Persona configuration: per age threshold, config-only extension", and "Acceptance Criteria"); for the method-to-level mapping, field paths and open items see `docs/implementation/slice2a-persona-verification.md`.  
+**Status:** Documented API facts confirmed against current Persona docs (version 2026-09-29, checked 2026-10-14). The `auth0-verify` hand-off endpoint is expert-supplied and unconfirmed (section 1). Response shape for the selfie and ConnectID paths on the 16+ template observed in the Sandbox; the 18+ ConnectID path is confirmed working live on the demo tenant (the Action reads `connect_id_over_18`); the 18+ selfie path, failing or under-age runs and government ID are unobserved and tracked in `docs/implementation/slice2a-persona-verification.md`.
 
 ---
 
@@ -71,7 +71,7 @@ The Action accepts an inquiry as grounds for a verified level only if all hold, 
    - `verification/digital-id-connect-id` with status `passed` (level `*_verified`): `data.attributes.fields.connect_id_over_16` (16+ template) or `fields.connect_id_over_18` (18+ template) is boolean `true`.
    - Any other verification type has no observed age result and yields no level. Each verification is evaluated on its own; the `*_verified` one wins if several qualify. A government-ID verification has no observed age result, so a completed government-ID inquiry yields no level (neutral message) until observed (design note, sections "3. Persona configuration: per age threshold, config-only extension" and "Acceptance Criteria" (criterion G)).
 
-Anything not derivable, missing, null, of unexpected type, or an unknown new status value fails closed. The full mapping and field paths are in `docs/slice2a-persona-verification.md`.
+Anything not derivable, missing, null, of unexpected type, or an unknown new status value fails closed. The full mapping and field paths are in `docs/implementation/slice2a-persona-verification.md`.
 
 ## 5. Inquiry status semantics (as documented)
 
@@ -125,17 +125,17 @@ Unobserved:
 
 Settled by observation on the 16+ template: method discoverability for selfie and ConnectID, the age-outcome location for each, and `completed` as the terminal-success status.
 
-Still open, to verify after the build (UNOBSERVED), with run instructions in `docs/slice2a-persona-verification.md`:
+Still open, to verify after the build (UNOBSERVED), with run instructions in `docs/implementation/slice2a-persona-verification.md`:
 
 - The `auth0-verify` hand-off checks listed in section 1.
 - An 18+ selfie run.
 - A failing or under-age run for each method, including whether under-age can be distinguished from a technical or fraud failure (gates whether a not-confirmed page can be built; design note, section "Open Questions / Risks").
-- The 18+ selfie path and government ID are PROVISIONAL. The 18+ ConnectID path is confirmed live: ConnectID reports the over-18 answer in the inquiry field `connect_id_over_18`, which the Action reads. The inspection step and the template-publishing checklist are in `docs/slice2a-persona-verification.md`, section "18+ paths".
-- Government ID: a real 16+ run was observed (three `verification/government-id` entries from in-flow retries; the check `id_age_comparison` is undocumented publicly and showed `passed` with no metadata even on failed entries). Until its minimum age is configured and an under-age run is seen to fail, a government-ID completion yields no level. Details and remaining steps: `docs/slice2a-persona-verification.md`, section "Government-ID observation checklist".
+- The 18+ selfie path and government ID are PROVISIONAL. The 18+ ConnectID path is confirmed live: ConnectID reports the over-18 answer in the inquiry field `connect_id_over_18`, which the Action reads. The inspection step and the template-publishing checklist are in `docs/implementation/slice2a-persona-verification.md`, section "18+ paths".
+- Government ID: a real 16+ run was observed (three `verification/government-id` entries from in-flow retries; the check `id_age_comparison` is undocumented publicly and showed `passed` with no metadata even on failed entries). Until its minimum age is configured and an under-age run is seen to fail, a government-ID completion yields no level. Details and remaining steps: `docs/implementation/slice2a-persona-verification.md`, section "Government-ID observation checklist".
 
 ## References
 
-- `docs/slice2a-design-note.md`; `docs/slice2a-persona-verification.md`; `docs/slice2a-auth0-dashboard-setup.md`
+- `docs/implementation/slice2a-design-note.md`; `docs/implementation/slice2a-persona-verification.md`; `docs/implementation/slice2a-auth0-dashboard-setup.md`
 - `https://docs.withpersona.com/api-reference/inquiries/create-an-inquiry.md`
 - `https://docs.withpersona.com/api-reference/inquiries/retrieve-an-inquiry.md`
 - `https://docs.withpersona.com/model-lifecycle.md`

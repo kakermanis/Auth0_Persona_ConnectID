@@ -7,7 +7,7 @@
  * Missing or invalid VAULT_MIN_LEVEL fails closed (unavailable page).
  *
  * Vault data is read ONLY inside the verified branch of renderGatedArea
- * (docs/slice3b-design-note.md Decision 3). Cards are the shared
+ * (docs/implementation/slice3b-design-note.md Decision 3). Cards are the shared
  * components/ProductCard.tsx with base path /vault. Interstitial copy and
  * the once-per-page demo notice live in ./vaultCopy.ts.
  */

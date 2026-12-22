@@ -1,7 +1,7 @@
 /**
  * Tests for the shared product card and detail components, which take a base
  * path (/catalog or /vault) instead of being copied
- * (docs/slice3b-design-note.md Decision 3, Test 6). Static markup only.
+ * (docs/implementation/slice3b-design-note.md Decision 3, Test 6). Static markup only.
  */
 import { test, mock, before } from "node:test";
 import assert from "node:assert/strict";
@@ -73,7 +73,7 @@ test("the detail view takes the same base path, shows badge and advisory only fo
   assert.doesNotMatch(store, /R18\+|Consumer advice/);
 });
 
-// ---- cart and payment badges (docs/slice3b-design-note.md Decision 5a) ----
+// ---- cart and payment badges (docs/implementation/slice3b-design-note.md Decision 5a) ----
 
 test("the cart line badge component shows 18+ with the same advisory for a Vault line, and nothing for a store line", async () => {
   const { CartLineBadge } = await import("./ContentBadge.tsx");

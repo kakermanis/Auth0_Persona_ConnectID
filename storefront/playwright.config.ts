@@ -1,7 +1,7 @@
 /**
  * storefront/playwright.config.ts
  *
- * Config for Area 4 of docs/slice1b-test-plan.md — the one part of the
+ * Config for Area 4 of docs/implementation/slice1b-test-plan.md — the one part of the
  * Slice 1b test plan that genuinely requires a real browser driving the
  * real Auth0 Universal Login redirect/callback cycle against the real
  * tenant, rather than a mocked seam (that's Area 5, covered by

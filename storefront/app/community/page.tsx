@@ -2,7 +2,7 @@
  * storefront/app/community/page.tsx
  *
  * Slice 2a-ii route gate for the Tier 1 Community Fan Lounge (16+, Online
- * Safety Act Part 4A), per docs/slice2a-design-note.md Decision 2 and
+ * Safety Act Part 4A), per docs/implementation/slice2a-design-note.md Decision 2 and
  * criteria B and G, and docs/solutionArchitecture.md Principles 6, 8, 9.
  *
  * The website only DECIDES from token claims; the step-up itself (Persona
@@ -12,7 +12,7 @@
  * audience access token and checks aud + scope + osa/claims['16plus_estimated'].
  *
  * Presentations (lib/auth/gatedPage.ts#selectGatedPage):
- *   - content: verified -> the mock feed (docs/slice2b-design-note.md);
+ *   - content: verified -> the mock feed (docs/implementation/slice2b-design-note.md);
  *     posts are read only inside the verified branch.
  *   - interstitial (page (i)): unauthenticated or level not held -> plain-
  *     language Online Safety Act explanation and per-method disclosure.

@@ -2,7 +2,7 @@
  * storefront/components/community/DemoStatement.tsx
  *
  * The exact demonstration statement required next to the reply box
- * (docs/slice2b-design-note.md, compliance condition A). One home for the
+ * (docs/implementation/slice2b-design-note.md, compliance condition A). One home for the
  * string.
  */
 export const DEMO_STATEMENT =

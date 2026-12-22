@@ -1,6 +1,6 @@
 /**
  * Unit tests for lib/auth/osaRecord.ts (pure) and the beforeSessionSaved
- * hook wiring in lib/auth0.ts, against docs/slice2a-design-note.md
+ * hook wiring in lib/auth0.ts, against docs/implementation/slice2a-design-note.md
  * Decisions 1 and 8: session.user holds the SDK default claims plus only a
  * bounded osa/record, preserved when the incoming ID token lacks it.
  */

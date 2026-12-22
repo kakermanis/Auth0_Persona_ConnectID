@@ -1,0 +1,39 @@
+%% Owner: main session / human. Scope: end-to-end sequence diagram of the 18+ Vault step-up (storefront, Auth0 Post-Login Action, Persona, ConnectID, bank), for blog/article use. Design detail: docs/implementation/slice2a-design-note.md.
+sequenceDiagram
+    autonumber
+    participant U as Customer
+    participant App as Storefront (Next.js)
+    participant A0 as Auth0 (Universal Login + Post-Login Action)
+    participant P as Persona
+    participant C as ConnectID (broker)
+    participant B as Bank (Identity Provider)
+
+    U->>App: Opens the 18+ Vault
+    App->>App: Access token lacks the required age claim
+    App->>U: Consent page ("we need to check your age")
+    U->>App: Clicks continue
+    App->>A0: /authorize (audience + gated scope)
+    A0->>P: Creates draft inquiry api/inquiries (template-id, opaque Auth0 User ID)
+    P-->>A0: Return inquiry ID
+    A0 ->> A0: Update app_metadata with inquiry ID
+    A0->>U: Redirect to Persona /integrations/auth0-verify (inquiry ID, Auth0 state)
+    U->>P: Chooses "Verify with ConnectID"
+    P->>C: Get list of participating banks
+    C-->>P: IDP metadata (org name, address, ABN, OIDC endpoint address, eligible claims)
+    U->>P: Selects their bank
+    P->>B: Initiate OIDC flow
+    P->>U: Redirect to the bank
+    U->>B: Authenticates using the bank's existing login
+    B->>U: Shows the attributes to be shared and asks for consent
+    U->>B: Consents to share
+    B->>B: Stores the consent record
+    B-->>P: Authorization code
+    P->>B: Exchange authorization code for ID token
+    B-->>P: ID token containing only the requested claims
+    B->>C: Transaction event (txn ID, claims requested/provided, RP and IDP, time delivered)
+    P->>U: Shows the outcome of verification request 
+    P->>A0: Returns to /continue (state, inquiry ID, inquiry success)
+    A0->>P: Action fetches the inquiry /api/inquiry (inquiry ID)
+    A0->>A0: Validates result, writes proof to app_metadata
+    A0-->>App: Access token with age claim
+    App->>U: Service access determined (custom claims in access token)

@@ -1,6 +1,6 @@
 /**
  * Unit tests for carts.ts, against the Slice 1b test plan
- * (docs/slice1b-test-plan.md, Area 2).
+ * (docs/implementation/slice1b-test-plan.md, Area 2).
  *
  * Run with: node --test lib/store/carts.test.ts
  */
@@ -92,7 +92,7 @@ test("clearCart(userA) does not affect getCart(userB)'s contents", () => {
   assert.deepEqual(getCart(userB).map((i) => i.catalogItemId), ["b"]);
 });
 
-test('documents that duplicate rapid addToCart calls are NOT deduplicated (known gap, see slice1a-design-note.md Determined-Later Item #4)', () => {
+test('documents that duplicate rapid addToCart calls are NOT deduplicated (known gap, see docs/implementation/slice1a-design-note.md Determined-Later Item #4)', () => {
   const userId = freshUserId("dup");
   const item = makeItem();
   addToCart(userId, item);

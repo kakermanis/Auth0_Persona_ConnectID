@@ -1,6 +1,6 @@
 /**
  * Tests for the framework-agnostic community posts loader
- * (docs/slice2b-design-note.md Decision 2 and Tests 1).
+ * (docs/implementation/slice2b-design-note.md Decision 2 and Tests 1).
  */
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";

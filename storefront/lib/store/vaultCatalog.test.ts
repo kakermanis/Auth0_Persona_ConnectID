@@ -1,6 +1,6 @@
 /**
  * Tests for the Vault catalog collection: loading, separation from the store,
- * and the gate (docs/slice3b-design-note.md Decisions 2 and 3, Tests 1 and 2).
+ * and the gate (docs/implementation/slice3b-design-note.md Decisions 2 and 3, Tests 1 and 2).
  * The loader does not validate Vault content; see the design note.
  */
 import { test, afterEach, mock } from "node:test";

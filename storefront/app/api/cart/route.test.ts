@@ -1,6 +1,6 @@
 /**
  * Integration tests for GET/POST /api/cart, against
- * docs/slice1b-test-plan.md Area 5 ("Cart route(s)").
+ * docs/implementation/slice1b-test-plan.md Area 5 ("Cart route(s)").
  *
  * Mocks resolveUserId() (lib/auth/session.ts) via node:test's mock.module,
  * per testing-strategist's decided Area 5 approach. Uses real catalog.ts

@@ -1,0 +1,11 @@
+{
+  "client_id": "Identity Inspector Demo Reset",
+  "audience": "https://##TENANT_DOMAIN##/api/v2/",
+  "scope": [
+    "read:users",
+    "update:users",
+    "read:users_app_metadata",
+    "update:users_app_metadata"
+  ],
+  "subject_type": "client"
+}

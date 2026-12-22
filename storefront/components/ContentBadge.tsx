@@ -2,7 +2,7 @@
  * storefront/components/ContentBadge.tsx
  *
  * The classification badge and advisory line for rated (Vault) items
- * (docs/slice3b-design-note.md Decision 5a): "R18+" and
+ * (docs/implementation/slice3b-design-note.md Decision 5a): "R18+" and
  * "Consumer advice: <contentAdvisory>" with the stored capitalisation. The
  * advisory describes content, never audience age. Items without a rating
  * render nothing, so the badge never appears on /catalog, search or home.

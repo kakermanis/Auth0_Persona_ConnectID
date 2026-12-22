@@ -3,7 +3,7 @@
  *
  * Pure (no Next.js / SDK imports) mapping from a request pathname to the
  * getAccessToken options for that gated route, per
- * docs/slice2a-design-note.md Decision 2 (end-to-end step 1).
+ * docs/implementation/slice2a-design-note.md Decision 2 (end-to-end step 1).
  *
  * proxy.ts refreshes the audience token here, where cookies can be written,
  * and the page guard (session.ts#resolveVerification) then reads it from the

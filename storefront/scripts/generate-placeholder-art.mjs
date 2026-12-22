@@ -3,7 +3,7 @@
  * storefront/scripts/generate-placeholder-art.mjs
  *
  * Writes the placeholder art for the mock community feed as SVG cards
- * rasterised to 800x450 PNG with sharp (docs/slice2b-design-note.md
+ * rasterised to 800x450 PNG with sharp (docs/implementation/slice2b-design-note.md
  * Decision 3). One individual file per image, with the exact filenames
  * posts.json references. Abstract and typographic only: no real franchise
  * art and no real people.
@@ -16,7 +16,7 @@
  * NOTE: sharp is installed only as a transitive dependency of next; it is
  * not declared in package.json.
  *
- * The Vault covers (docs/slice3b-design-note.md Decision 3) are 600x600,
+ * The Vault covers (docs/implementation/slice3b-design-note.md Decision 3) are 600x600,
  * typographic or abstract only: no figures, bodies, faces, gore or
  * suggestive shapes. Each uses the product title, simple shapes and the app
  * palette. Public files are not behind the age gate, so every cover must be

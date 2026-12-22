@@ -1,6 +1,6 @@
 /**
  * Integration tests for GET /api/catalog, against
- * docs/slice1b-test-plan.md Area 5 ("Catalog route(s)").
+ * docs/implementation/slice1b-test-plan.md Area 5 ("Catalog route(s)").
  *
  * Uses node:test's built-in mock.module (--experimental-test-module-mocks)
  * to stub the resolveUserId()/buildVerificationContext() seam rather than

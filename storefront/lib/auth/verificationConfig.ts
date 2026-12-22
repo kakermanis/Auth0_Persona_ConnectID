@@ -2,7 +2,7 @@
  * storefront/lib/auth/verificationConfig.ts
  *
  * Pure per-level guard configuration registry (no Next.js / SDK imports),
- * per docs/slice2a-design-note.md Decision 1 ("Consumer check"),
+ * per docs/implementation/slice2a-design-note.md Decision 1 ("Consumer check"),
  * Decision 3 (THRESHOLDS) and Decision 6 (audiences). Config-only extension:
  * a new threshold is a new registry entry, not a new code path.
  *

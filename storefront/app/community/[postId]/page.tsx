@@ -1,7 +1,7 @@
 /**
  * storefront/app/community/[postId]/page.tsx
  *
- * Post detail for the mock community feed (docs/slice2b-design-note.md
+ * Post detail for the mock community feed (docs/implementation/slice2b-design-note.md
  * Decisions 1 and 4). Rendered through renderGatedArea, so the guard stays
  * the only decider: the post is loaded, and an unknown id reaches notFound(),
  * ONLY for a verified caller. An unverified caller (even for an unknown id)

@@ -2,7 +2,7 @@
  * POST /api/catalog/reload — triggers catalog.ts#reloadCatalog() without
  * restarting the server.
  *
- * Per docs/slice1a-design-note.md ("Minor items"): Next.js dev-mode HMR
+ * Per docs/implementation/slice1a-design-note.md ("Minor items"): Next.js dev-mode HMR
  * does not watch catalog.json as a code module, so this endpoint is
  * functionally required for content edits to show up live. It must NOT be
  * a fully open, unauthenticated admin surface, so it is gated by:

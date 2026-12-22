@@ -3,7 +3,7 @@
  *
  * Pure (no SDK or Next.js imports) display-only decode of a cached access
  * token for the Identity Inspector's Decoded Tokens section
- * (docs/slice2a-design-note.md Decision 8). Returns the JWT payload ONLY:
+ * (docs/implementation/slice2a-design-note.md Decision 8). Returns the JWT payload ONLY:
  * never the header, the signature segment or the token string.
  * Every value is bounded (string length, depth, key and item counts) and a
  * claim whose NAME looks age-related is withheld (Principle 10); only the

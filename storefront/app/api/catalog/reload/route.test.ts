@@ -1,6 +1,6 @@
 /**
  * Integration tests for POST /api/catalog/reload, against
- * docs/slice1b-test-plan.md Area 5 ("Reload endpoint" scenarios).
+ * docs/implementation/slice1b-test-plan.md Area 5 ("Reload endpoint" scenarios).
  */
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";

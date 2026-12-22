@@ -2,7 +2,7 @@
  * storefront/lib/auth/gatedPage.ts
  *
  * Pure page selection and step-up href for gated routes (no Next.js / SDK
- * imports), per docs/slice2a-design-note.md Decision 2 ("Website states").
+ * imports), per docs/implementation/slice2a-design-note.md Decision 2 ("Website states").
  *
  * Page (ii) (/age-check-not-confirmed) is deliberately NOT built until a
  * failing run has been observed (Open Question 6; compliance condition), so

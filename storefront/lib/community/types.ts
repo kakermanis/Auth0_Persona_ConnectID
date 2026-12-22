@@ -1,7 +1,7 @@
 /**
  * storefront/lib/community/types.ts
  *
- * The one schema for the mock community feed (docs/slice2b-design-note.md
+ * The one schema for the mock community feed (docs/implementation/slice2b-design-note.md
  * Decision 2). Framework-agnostic: no Next.js imports.
  */
 

@@ -1,0 +1,91 @@
+{
+  "is_token_endpoint_ip_header_trusted": false,
+  "name": "Kitsune Storefront",
+  "description": "Kitsune Kollectables storefront (Next.js, Auth0 Next.js SDK v4). Regular web app using the authorization code flow with refresh tokens; tokens carry the age-assurance ACR/AMR/scope claims issued by the Age Verification post-login Action.",
+  "oidc_conformant": true,
+  "callbacks": [
+    "http://localhost:3000/auth/callback"
+  ],
+  "allowed_logout_urls": [
+    "http://localhost:3000"
+  ],
+  "client_metadata": {},
+  "cross_origin_authentication": false,
+  "is_first_party": true,
+  "sso_disabled": false,
+  "refresh_token": {
+    "expiration_type": "expiring",
+    "leeway": 0,
+    "infinite_token_lifetime": false,
+    "infinite_idle_token_lifetime": true,
+    "token_lifetime": 2592000,
+    "idle_token_lifetime": 1296000,
+    "policies": [
+      {
+        "audience": "https://api.kitsunekollective.demo/vault",
+        "scope": [
+          "status:collectors_vault",
+          "access:collectors_vault"
+        ]
+      },
+      {
+        "audience": "https://api.kitsunekollective.demo/community-lounge",
+        "scope": [
+          "read:community_lounge",
+          "write:community_lounge",
+          "admin:community_lounge",
+          "moderator:community_lounge",
+          "status:community_lounge"
+        ]
+      }
+    ],
+    "rotation_type": "non-rotating"
+  },
+  "allowed_clients": [],
+  "async_approval_notification_channels": [
+    "guardian-push"
+  ],
+  "native_social_login": {
+    "apple": {
+      "enabled": false
+    },
+    "facebook": {
+      "enabled": false
+    }
+  },
+  "token_vault_privileged_access": {
+    "grants": [],
+    "ip_allowlist": []
+  },
+  "allowed_origins": [
+    "http://localhost:3000",
+    "https://*.withpersona.com"
+  ],
+  "jwt_configuration": {
+    "alg": "RS256",
+    "secret_encoded": false
+  },
+  "client_aliases": [],
+  "token_endpoint_auth_method": "client_secret_post",
+  "app_type": "regular_web",
+  "grant_types": [
+    "implicit",
+    "authorization_code",
+    "refresh_token",
+    "client_credentials",
+    "http://auth0.com/oauth/grant-type/mfa-oob",
+    "http://auth0.com/oauth/grant-type/mfa-otp",
+    "http://auth0.com/oauth/grant-type/mfa-recovery-code",
+    "urn:okta:params:oauth:grant-type:webauthn",
+    "urn:auth0:params:oauth:grant-type:token-exchange:federated-connection-access-token",
+    "urn:openid:params:grant-type:ciba"
+  ],
+  "web_origins": [
+    "https://*.withpersona.com"
+  ],
+  "custom_login_page_on": true,
+  "oidc_support": {
+    "is_allowed": true,
+    "allow_all_scopes": true
+  }
+}

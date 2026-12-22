@@ -9,7 +9,7 @@
  * For gated routes (lib/auth/gatedRefresh.ts) it also refreshes the
  * per-audience access token here, because a Server Component cannot write
  * cookies, so a refresh there is never persisted
- * (docs/slice2a-design-note.md Decision 2, end-to-end step 1). The result
+ * (docs/implementation/slice2a-design-note.md Decision 2, end-to-end step 1). The result
  * is never inspected: the page guard reads the cached token and decides.
  * Failures are swallowed; the page guard then fails closed on its own.
  */

@@ -1,0 +1,8 @@
+{
+  "flags": {
+    "enable_client_connections": false
+  },
+  "sandbox_version": "22",
+  "resource_parameter_profile": "compatibility",
+  "skip_non_verifiable_callback_uri_confirmation_prompt": true
+}

@@ -1,6 +1,6 @@
 /**
  * Tests for the /community feed and /community/[postId] pages
- * (docs/slice2b-design-note.md Decisions 1 and 4, Tests 2 and 4). The guard
+ * (docs/implementation/slice2b-design-note.md Decisions 1 and 4, Tests 2 and 4). The guard
  * is mocked at lib/auth/session; the loader is spied on to prove gated data
  * is read only after the guard says verified.
  */

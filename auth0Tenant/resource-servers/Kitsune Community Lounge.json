@@ -1,0 +1,42 @@
+{
+  "name": "Kitsune Community Lounge",
+  "identifier": "https://api.kitsunekollective.demo/community-lounge",
+  "allow_offline_access": true,
+  "skip_consent_for_verifiable_first_party_clients": true,
+  "subject_type_authorization": {
+    "user": {
+      "policy": "require_client_grant"
+    },
+    "client": {
+      "policy": "require_client_grant"
+    }
+  },
+  "token_lifetime": 86400,
+  "token_lifetime_for_web": 7200,
+  "signing_alg": "RS256",
+  "scopes": [
+    {
+      "value": "read:community_lounge",
+      "description": "Read access to Community Lounge"
+    },
+    {
+      "value": "write:community_lounge",
+      "description": "Write/post access to Community Lounge"
+    },
+    {
+      "value": "admin:community_lounge",
+      "description": "Full administrative access to the community lounge"
+    },
+    {
+      "value": "moderator:community_lounge",
+      "description": "Moderator permissions to the community lounge."
+    },
+    {
+      "value": "status:community_lounge",
+      "description": "default community status"
+    }
+  ],
+  "enforce_policies": false,
+  "token_dialect": "access_token",
+  "agent_subject_claims": "auth0-v1"
+}

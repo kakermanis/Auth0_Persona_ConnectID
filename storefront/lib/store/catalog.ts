@@ -2,7 +2,7 @@
  * storefront/lib/store/catalog.ts
  *
  * Plain, framework-agnostic catalog loader/query module. Per
- * docs/slice1a-design-note.md ("Catalog data") and
+ * docs/implementation/slice1a-design-note.md ("Catalog data") and
  * docs/solutionArchitecture.md (Principle 1 — lib/store module boundary):
  *
  *   - No `next/server`, cookies, or any Next.js-specific import belongs in
@@ -134,7 +134,7 @@ function getCatalog(): CatalogItem[] {
   return cachedCatalog;
 }
 
-// ---- Vault collection (docs/slice3b-design-note.md Decisions 2 and 3) ----
+// ---- Vault collection (docs/implementation/slice3b-design-note.md Decisions 2 and 3) ----
 
 const VAULT_ERROR_PREFIX = "catalog.ts: vault catalog";
 
@@ -147,7 +147,7 @@ function vaultError(detail: string): Error {
  * not validated: rating, description, contentAdvisory and every other field
  * are served exactly as authored. Only the checks the app needs to keep the
  * two collections separate and the gate fail-closed remain
- * (docs/slice3b-design-note.md Decision 2).
+ * (docs/implementation/slice3b-design-note.md Decision 2).
  *
  * An item that fails a check is skipped (null) and an error naming the item
  * and the reason is logged; the remaining items still load. The log carries
@@ -318,7 +318,7 @@ export function isItemAllowed(item: CatalogItem, assurance: VerificationContext)
  */
 export function listCatalogItems(assurance: VerificationContext): CatalogItem[] {
   // The STORE collection only: Vault items never appear in the main catalog
-  // or in search, even for a verified 18+ caller (docs/slice3b-design-note.md).
+  // or in search, even for a verified 18+ caller (docs/implementation/slice3b-design-note.md).
   return getCatalog().filter((item) => isItemAllowed(item, assurance));
 }
 

@@ -1,6 +1,6 @@
 # Slice 1b Catalog Content Note
 
-**Owner:** `pokemon-anime-content-specialist`. **Scope:** authenticity and tiering sign-off for the Slice 1b catalog content authored into `storefront/lib/store/data/catalog.json`. Not an architecture or code document — see `docs/slice1a-design-note.md` for the data-shape decisions this content conforms to.
+**Owner:** `pokemon-anime-content-specialist`. **Scope:** authenticity and tiering sign-off for the Slice 1b catalog content authored into `storefront/lib/store/data/catalog.json`. Not an architecture or code document — see `docs/implementation/slice1a-design-note.md` for the data-shape decisions this content conforms to.
 
 ## What was authored
 
@@ -16,7 +16,7 @@
 
 ## Tiering convention used (agreed per the design note)
 
-Per `docs/slice1a-design-note.md`'s Catalog data decision, the design note leaves the *exact* omitted-vs-explicit convention for `catalog.json` to be agreed between `storefront-engineer` and `pokemon-anime-content-specialist`, so that "explicitly Tier 0" and "forgot to label it" stay distinguishable. The convention adopted for Slice 1b content:
+Per `docs/implementation/slice1a-design-note.md`'s Catalog data decision, the design note leaves the *exact* omitted-vs-explicit convention for `catalog.json` to be agreed between `storefront-engineer` and `pokemon-anime-content-specialist`, so that "explicitly Tier 0" and "forgot to label it" stay distinguishable. The convention adopted for Slice 1b content:
 
 - Every item **explicitly** carries a `minVerification` field.
 - Genuine Tier 0 items (all of them, in this slice) use the literal value **`"none"`** — a deliberate, self-documenting marker meaning "no verification required," never the *absence* of the field.

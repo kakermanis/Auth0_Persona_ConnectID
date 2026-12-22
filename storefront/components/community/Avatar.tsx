@@ -1,7 +1,7 @@
 /**
  * storefront/components/community/Avatar.tsx
  *
- * A CSS-only initials circle (docs/slice2b-design-note.md Decision 2): no
+ * A CSS-only initials circle (docs/implementation/slice2b-design-note.md Decision 2): no
  * avatar files. Server-safe (no client code).
  */
 import { initialsOf } from "@/lib/community/replyThread";

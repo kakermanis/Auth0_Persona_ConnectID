@@ -1,6 +1,6 @@
 /**
  * Tests for GET /api/identity/tokens (Decoded Tokens, the documented
- * exception to the projection allowlist; docs/slice2a-design-note.md
+ * exception to the projection allowlist; docs/implementation/slice2a-design-note.md
  * Decision 8). Mocks the SDK client so the real cached reader runs, which
  * lets the tests prove refresh and id tokens are never returned.
  */

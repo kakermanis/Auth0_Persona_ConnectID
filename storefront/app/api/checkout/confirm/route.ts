@@ -1,8 +1,8 @@
 /**
  * POST /api/checkout/confirm — thin adapter over lib/store/orders.ts#createOrder.
  *
- * Per docs/slice1a-design-note.md ("Checkout / Cart") and
- * docs/slice1_5-notes.md (Decision 2 — mock payment page / CIBA seam):
+ * Per docs/implementation/slice1a-design-note.md ("Checkout / Cart") and
+ * docs/implementation/slice1_5-notes.md (Decision 2 — mock payment page / CIBA seam):
  * this route does NOT accept or trust a client-supplied cart/line-items
  * payload. It resolves the authenticated session to a userId
  * (lib/auth/session.ts) and calls createOrder(userId) — createOrder reads

@@ -1,0 +1,32 @@
+{
+  "name": "Age Verification",
+  "code": "./actions/age-verification/age-verification.js",
+  "runtime": "node22",
+  "status": "built",
+  "dependencies": [],
+  "secrets": [
+    {
+      "name": "PERSONA_API_KEY",
+      "value": "##PERSONA_API_KEY##"
+    },
+    {
+      "name": "PERSONA_TEMPLATE_ID_16PLUS",
+      "value": "##PERSONA_TEMPLATE_ID_16PLUS##"
+    },
+    {
+      "name": "PERSONA_TEMPLATE_ID_18PLUS",
+      "value": "##PERSONA_TEMPLATE_ID_18PLUS##"
+    },
+    {
+      "name": "VAULT_MIN_LEVEL",
+      "value": "##VAULT_MIN_LEVEL##"
+    }
+  ],
+  "supported_triggers": [
+    {
+      "id": "post-login",
+      "version": "v3"
+    }
+  ],
+  "deployed": true
+}

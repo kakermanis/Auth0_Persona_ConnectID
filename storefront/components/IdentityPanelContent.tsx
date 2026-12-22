@@ -2,7 +2,7 @@
  * storefront/components/IdentityPanelContent.tsx
  *
  * Presentational content of the Identity Inspector panel: ONE merged
- * identity view (docs/slice2a-design-note.md Decision 8), no data fetching.
+ * identity view (docs/implementation/slice2a-design-note.md Decision 8), no data fetching.
  * Informational only: no links or actions into any inquiry, no tier or
  * "highest level" badge. Rows say Held / Not held only, as an icon plus
  * text (never colour alone), with a neutral outline mark for Not held.

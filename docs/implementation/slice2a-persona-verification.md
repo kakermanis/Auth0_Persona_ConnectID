@@ -1,13 +1,13 @@
 # Slice 2a: Persona API Verification Review
 
-**Owner:** `persona-specialist`. **Scope:** Method-to-level mapping, validation rule field paths and the remaining open Persona verification items for Slice 2a, plus how to run the read-only inspection scripts in `scripts/persona-inspect/`. Persona API facts are in `docs/slice2a-persona-flow-confirmation.md`; decisions are in `docs/slice2a-design-note.md` (sections "Verification model, stored record, and token contract" and "Persona configuration: per age threshold, config-only extension", and "Open Questions / Risks").  
+**Owner:** `persona-specialist`. **Scope:** Method-to-level mapping, validation rule field paths and the remaining open Persona verification items for Slice 2a, plus how to run the read-only inspection scripts in `scripts/persona-inspect/`. Persona API facts are in `docs/implementation/slice2a-persona-flow-confirmation.md`; decisions are in `docs/implementation/slice2a-design-note.md` (sections "Verification model, stored record, and token contract" and "Persona configuration: per age threshold, config-only extension", and "Open Questions / Risks").  
 **Status:** Selfie and ConnectID paths on the 16+ template observed in the Sandbox (documentation checked 2026-10-14, API version 2026-09-29). The 18+ ConnectID path is confirmed working live on the demo tenant (2026-10-22). The 18+ selfie path, a failing or under-age run and government ID are unobserved; see "Open items".
 
 ---
 
 ## Design in one paragraph
 
-Two Persona templates, one per age threshold (`PERSONA_TEMPLATE_ID_16PLUS`, `PERSONA_TEMPLATE_ID_18PLUS`); the 18+ template is a clone of the 16+ template with an added field `connect_id_over_18`. One template per threshold carries all methods (selfie, ConnectID, government ID; government ID has no observed age result and yields no level). The Action alone redirects out (passing `reference-id`), handles `/continue`, and fetches the inquiry server-side with its verifications. The level is computed only from that fetched inquiry, failing closed. URL parameters, including any `connect-id-over-16` style redirect parameter, are unsigned and never evidence. See the design note, section "Persona configuration: per age threshold, config-only extension", and `docs/slice2a-persona-flow-confirmation.md`.
+Two Persona templates, one per age threshold (`PERSONA_TEMPLATE_ID_16PLUS`, `PERSONA_TEMPLATE_ID_18PLUS`); the 18+ template is a clone of the 16+ template with an added field `connect_id_over_18`. One template per threshold carries all methods (selfie, ConnectID, government ID; government ID has no observed age result and yields no level). The Action alone redirects out (passing `reference-id`), handles `/continue`, and fetches the inquiry server-side with its verifications. The level is computed only from that fetched inquiry, failing closed. URL parameters, including any `connect-id-over-16` style redirect parameter, are unsigned and never evidence. See the design note, section "Persona configuration: per age threshold, config-only extension", and `docs/implementation/slice2a-persona-flow-confirmation.md`.
 
 ## Method-to-level mapping
 
@@ -127,7 +127,7 @@ For the open runs above, report per method and template: the `verification/*` ty
 
 ## References
 
-- `docs/slice2a-design-note.md`; `docs/slice2a-persona-flow-confirmation.md`
+- `docs/implementation/slice2a-design-note.md`; `docs/implementation/slice2a-persona-flow-confirmation.md`
 - `scripts/persona-inspect/inspect.mjs`; `scripts/persona-inspect/inspectResult.txt`; `scripts/persona-inspect/shapeResult.txt`
 - `https://docs.withpersona.com/api-reference/inquiries/retrieve-an-inquiry.md`
 - `https://docs.withpersona.com/api-reference/verifications/selfie-verifications.md`

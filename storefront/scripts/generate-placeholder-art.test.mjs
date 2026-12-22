@@ -1,8 +1,8 @@
 /**
  * Tests for the placeholder art: every Community imageUrl in posts.json exists
- * under public/ with the expected dimensions and size (docs/slice2b-design-note.md
+ * under public/ with the expected dimensions and size (docs/implementation/slice2b-design-note.md
  * Decision 3), each Vault imageUrl is an allowed path whose file exists
- * (docs/slice3b-design-note.md Decision 3), and the generator skips existing
+ * (docs/implementation/slice3b-design-note.md Decision 3), and the generator skips existing
  * files unless --force.
  */
 import { test } from "node:test";
@@ -54,7 +54,7 @@ test("the generator skips existing files and only overwrites with --force", () =
   }
 });
 
-// ---- Vault covers (docs/slice3b-design-note.md Decision 3) ----
+// ---- Vault covers (docs/implementation/slice3b-design-note.md Decision 3) ----
 
 const vaultItems = JSON.parse(readFileSync(path.join(root, "lib", "store", "data", "vault", "catalog.json"), "utf8"));
 

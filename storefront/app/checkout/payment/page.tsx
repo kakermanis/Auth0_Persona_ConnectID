@@ -5,7 +5,7 @@ import { PaymentView } from "./PaymentView";
  * storefront/app/checkout/payment/page.tsx
  *
  * Mock payment page — the middle step in the cart -> payment -> order
- * flow decided in docs/slice1_5-notes.md (Decision 2). The cart page
+ * flow decided in docs/implementation/slice1_5-notes.md (Decision 2). The cart page
  * navigates here instead of calling checkout directly; this page's
  * "Confirm Payment" button is the only trigger for POST
  * /api/checkout/confirm (see PaymentView.tsx and that route's header

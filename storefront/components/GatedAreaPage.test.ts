@@ -1,6 +1,6 @@
 /**
  * Tests for renderGatedArea's content render function: gated data is read
- * ONLY inside the verified branch (docs/slice2b-design-note.md Decision 1).
+ * ONLY inside the verified branch (docs/implementation/slice2b-design-note.md Decision 1).
  */
 import { test, mock, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";

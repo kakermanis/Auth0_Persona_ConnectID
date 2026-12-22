@@ -31,7 +31,7 @@ Auth0's APIs, CLI, SDKs, and dashboard change frequently enough that your traini
 
 ## Output contract
 
-- `auth0Tenant/tenant.yaml`, Actions source files (e.g. `age-verification-action.js`), and any rules needed.
+- `auth0Tenant/tenant.json` (Deploy CLI directory format), Actions source files (e.g. `age-verification-action.js`), and any rules needed.
 - `app_metadata` writes matching the per-ACR-level shape in PRD §4.2 (independent boolean/inquiry_id/date/method per level — no `tier1`/`tier2` keys).
 
 ## Working style

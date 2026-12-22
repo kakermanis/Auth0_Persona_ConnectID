@@ -2,7 +2,7 @@
  * storefront/lib/auth/osaRecord.ts
  *
  * Pure (no SDK or Next.js imports) logic for the `osa/record` ID-token claim
- * (docs/slice2a-design-note.md Decisions 1 and 8). The Post-Login Action sets
+ * (docs/implementation/slice2a-design-note.md Decisions 1 and 8). The Post-Login Action sets
  * the claim on the ID token; the beforeSessionSaved hook in lib/auth0.ts
  * copies ONLY this claim into session.user, bounded (8 items, six guarded keys), and keeps the previous
  * value when the incoming ID token is null or lacks it.

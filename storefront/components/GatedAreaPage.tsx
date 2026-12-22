@@ -2,7 +2,7 @@
  * storefront/components/GatedAreaPage.tsx
  *
  * Shared rendering for gated areas (/community = 16plus, /vault = 18plus),
- * per docs/slice2a-design-note.md Decision 2 and criteria B and G. One home
+ * per docs/implementation/slice2a-design-note.md Decision 2 and criteria B and G. One home
  * for the page (i)/(iii)/unavailable/content selection and markup; each
  * route supplies only its threshold and copy (GatedAreaCopy).
  *

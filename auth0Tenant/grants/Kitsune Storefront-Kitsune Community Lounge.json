@@ -1,0 +1,13 @@
+{
+  "client_id": "Kitsune Storefront",
+  "audience": "https://api.kitsunekollective.demo/community-lounge",
+  "scope": [
+    "read:community_lounge",
+    "write:community_lounge",
+    "admin:community_lounge",
+    "moderator:community_lounge",
+    "status:community_lounge"
+  ],
+  "subject_type": "user",
+  "allow_all_scopes": false
+}

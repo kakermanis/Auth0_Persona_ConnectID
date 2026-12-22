@@ -1,5 +1,5 @@
 /**
- * Tests for the ReplyThread client component (docs/slice2b-design-note.md
+ * Tests for the ReplyThread client component (docs/implementation/slice2b-design-note.md
  * Decision 4, Test 3): static markup of the initial state plus source-level
  * guarantees (the repo has no DOM test framework).
  */

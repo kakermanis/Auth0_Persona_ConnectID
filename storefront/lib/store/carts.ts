@@ -2,7 +2,7 @@
  * storefront/lib/store/carts.ts
  *
  * Plain, framework-agnostic per-user cart module. Per
- * docs/slice1a-design-note.md ("Checkout / Cart") and
+ * docs/implementation/slice1a-design-note.md ("Checkout / Cart") and
  * docs/solutionArchitecture.md (Principle 3 — per-user, cross-channel
  * state):
  *
@@ -29,7 +29,7 @@ const carts = new Map<string, CartItem[]>();
 
 /**
  * Appends an item to the given user's cart. Never overwrites the existing
- * cart — this is additive by design (docs/slice1a-design-note.md).
+ * cart — this is additive by design (docs/implementation/slice1a-design-note.md).
  *
  * Callers (API routes) are responsible for having already resolved this
  * CartItem from a VerificationContext-filtered catalog.ts lookup — this

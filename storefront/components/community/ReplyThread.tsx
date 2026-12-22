@@ -3,7 +3,7 @@
 /**
  * storefront/components/community/ReplyThread.tsx
  *
- * Replies and the Like toggle for one post (docs/slice2b-design-note.md
+ * Replies and the Like toggle for one post (docs/implementation/slice2b-design-note.md
  * Decision 4). Everything lives in client state: no fetch, no storage, no
  * cookies. Replies vanish on reload and are invisible to every other user.
  * Reply text is rendered as plain text (React escaping), never as HTML. The

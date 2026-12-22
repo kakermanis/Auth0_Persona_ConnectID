@@ -1,5 +1,5 @@
 /**
- * Tests for the async buildVerificationContext (docs/slice3b-design-note.md
+ * Tests for the async buildVerificationContext (docs/implementation/slice3b-design-note.md
  * Decision 3): the context is built from the guard, consulting a threshold
  * only when the requested item needs it, never from client input.
  */

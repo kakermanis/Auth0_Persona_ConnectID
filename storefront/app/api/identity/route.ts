@@ -1,7 +1,7 @@
 /**
  * GET /api/identity
  *
- * Identity Inspector data (docs/slice2a-design-note.md Decision 8,
+ * Identity Inspector data (docs/implementation/slice2a-design-note.md Decision 8,
  * docs/solutionArchitecture.md Principle 11). Session required; CACHED-ONLY
  * (reads tokens already in the session, never refreshes); informational,
  * never decides anything. The body is the allowlist projection from

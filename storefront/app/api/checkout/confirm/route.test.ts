@@ -1,6 +1,6 @@
 /**
  * Integration tests for POST /api/checkout/confirm, against
- * docs/slice1b-test-plan.md Area 5 ("Checkout route").
+ * docs/implementation/slice1b-test-plan.md Area 5 ("Checkout route").
  *
  * Mocks resolveUserId() (lib/auth/session.ts) via node:test's mock.module.
  */
@@ -102,7 +102,7 @@ test("POST /api/checkout/confirm ignores any client-supplied cartItems body and 
 });
 
 test("the old POST /api/checkout route (single-step checkout) has been retired â€” there is no route.ts file at that path anymore, only /api/checkout/confirm/route.ts", () => {
-  // Per docs/slice1_5-notes.md Decision 2: /api/checkout/confirm must be
+  // Per docs/implementation/slice1_5-notes.md Decision 2: /api/checkout/confirm must be
   // the SOLE path to createOrder(). This asserts the old module simply no
   // longer exists on disk, rather than merely being unused, so a future
   // change can't silently resurrect a second path to order creation.
@@ -116,7 +116,7 @@ test("the old POST /api/checkout route (single-step checkout) has been retired â
 });
 
 
-// ---- Vault purchase rules (docs/slice3b-design-note.md Decision 4, Test 5) ----
+// ---- Vault purchase rules (docs/implementation/slice3b-design-note.md Decision 4, Test 5) ----
 
 const REFUSAL = "This order includes items that need an 18+ age check. Please check your access and try again.";
 

@@ -1,3 +1,5 @@
+**Note:** this app is part of the Kitsune Kollectables demo; see the [root README](../README.md) for what it is, the required local config (`.env.local`, from `.env.example`) and the "Notes for people reusing this repo" section.
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started

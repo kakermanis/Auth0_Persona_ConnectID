@@ -2,7 +2,7 @@
  * storefront/lib/community/replyThread.ts
  *
  * Pure (no React, no Next.js) logic behind the ReplyThread client component
- * (docs/slice2b-design-note.md Decision 4). Replies and likes live only in
+ * (docs/implementation/slice2b-design-note.md Decision 4). Replies and likes live only in
  * client state: nothing here sends or stores anything.
  */
 import type { Reply } from "./types";

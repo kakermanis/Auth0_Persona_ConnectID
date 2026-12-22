@@ -1,6 +1,6 @@
 /**
  * Unit tests for catalog.ts, against the Slice 1b test plan
- * (docs/slice1b-test-plan.md, Area 1).
+ * (docs/implementation/slice1b-test-plan.md, Area 1).
  *
  * Run with: node --test lib/store/catalog.test.ts
  * (or node --test lib/store/*.test.ts to run all lib/store unit tests)
@@ -144,7 +144,7 @@ test("hierarchy is one-directional: 18plus_verified satisfies everything, 16plus
   assert.equal(isItemAllowed(FIXTURE_ITEMS[5] as never, { tier2: "18plus_verified" }), true);
 });
 
-test("every item in the real catalog.json has a non-empty imageUrl (Slice 1.5, docs/slice1_5-notes.md Decision 1 — required, not optional)", async () => {
+test("every item in the real catalog.json has a non-empty imageUrl (Slice 1.5, docs/implementation/slice1_5-notes.md Decision 1 — required, not optional)", async () => {
   __resetCatalogPathForTests(); // point back at the real on-disk catalog.json for this one test
   const items = listCatalogItems({});
   assert.ok(items.length > 0, "expected the real catalog to contain items");
@@ -166,7 +166,7 @@ test("every item in the real catalog.json has a non-empty imageUrl (Slice 1.5, d
   __setCatalogPathForTests(fixturePath); // restore the fixture override for subsequent tests
 });
 
-// ---- Slice 3b: 18plus_estimated label and hierarchy (docs/slice3b-design-note.md Decision 3, Test 7) ----
+// ---- Slice 3b: 18plus_estimated label and hierarchy (docs/implementation/slice3b-design-note.md Decision 3, Test 7) ----
 
 import type { CatalogItem, MinVerificationLabel, VerificationContext } from "./types";
 

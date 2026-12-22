@@ -1,6 +1,6 @@
 /**
  * /community/<postId> must refresh the SAME Community token options as the
- * page guard uses (docs/slice2b-design-note.md Decision 1).
+ * page guard uses (docs/implementation/slice2b-design-note.md Decision 1).
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";

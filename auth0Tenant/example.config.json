@@ -2,5 +2,12 @@
   "AUTH0_DOMAIN": "your-tenant.us.auth0.com",
   "AUTH0_CLIENT_ID": "deploy-cli-m2m-client-id",
   "AUTH0_CLIENT_SECRET": "deploy-cli-m2m-client-secret",
-  "AUTH0_ALLOW_DELETE": false
+  "AUTH0_ALLOW_DELETE": false,
+  "AUTH0_KEYWORD_REPLACE_MAPPINGS": {
+    "TENANT_DOMAIN": "your-tenant.us.auth0.com",
+    "PERSONA_API_KEY": "persona-api-key",
+    "PERSONA_TEMPLATE_ID_16PLUS": "itmpl_replace_with_your_16plus_template_id",
+    "PERSONA_TEMPLATE_ID_18PLUS": "itmpl_replace_with_your_18plus_template_id",
+    "VAULT_MIN_LEVEL": "18plus_estimated"
+  }
 }

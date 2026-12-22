@@ -6,7 +6,7 @@
  * Client-side hook that abstracts over both authenticated (API-backed) and
  * anonymous (localStorage-backed) cart modes.
  *
- * Per docs/slice1_5-notes.md Decision 3:
+ * Per docs/implementation/slice1_5-notes.md Decision 3:
  *   - If logged in: delegates to POST/GET /api/cart.
  *   - If anonymous: reads/writes localStorage key 'kitsune_anonymous_cart'.
  *   - Exposes a unified interface (addToCart, cartItems, cartCount, loading).

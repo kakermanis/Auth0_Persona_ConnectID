@@ -1,6 +1,6 @@
 /**
  * Tests for the pure reply/like logic behind ReplyThread
- * (docs/slice2b-design-note.md Decision 4). Client state only; nothing is
+ * (docs/implementation/slice2b-design-note.md Decision 4). Client state only; nothing is
  * sent or stored.
  */
 import { test } from "node:test";

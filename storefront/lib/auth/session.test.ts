@@ -1,7 +1,7 @@
 /**
  * Unit tests for session.ts#resolveVerification (Slice 2a-ii level-
- * parameterised route guard), against docs/slice2a-design-note.md
- * Decisions 1-2 and docs/slice2a-ii-test-plan.md Seam 4.
+ * parameterised route guard), against docs/implementation/slice2a-design-note.md
+ * Decisions 1-2 and docs/implementation/slice2a-ii-test-plan.md Seam 4.
  *
  * Mocks the Auth0 SDK client (lib/auth0.ts) via node:test mock.module.
  * Token payloads are unsigned fakes: signature verification is a DEFERRED,

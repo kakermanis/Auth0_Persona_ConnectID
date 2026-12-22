@@ -1,6 +1,6 @@
 # Slice 2a Auth0 Dashboard Setup: Age-Verification Step-Up (Community 16+, Vault 18+ configured)
 
-**Owner:** `auth0-specialist`. **Scope:** the hands-on, ordered tenant and Persona-dashboard configuration for the Slice 2a age-verification Action, plus the live-tenant test checklist the user runs. **Must NOT contain:** design rationale or the Action's production source. For why, see `docs/slice2a-design-note.md` (Decisions 1-3, 6; mint rule and decision table in Decision 1 and 2); for the durable principles see `docs/solutionArchitecture.md` (Principles 4, 8, 9); for Persona API facts see `docs/slice2a-persona-flow-confirmation.md` and `docs/slice2a-persona-verification.md`.
+**Owner:** `auth0-specialist`. **Scope:** the hands-on, ordered tenant and Persona-dashboard configuration for the Slice 2a age-verification Action, plus the live-tenant test checklist the user runs. **Must NOT contain:** design rationale or the Action's production source. For why, see `docs/implementation/slice2a-design-note.md` (Decisions 1-3, 6; mint rule and decision table in Decision 1 and 2); for the durable principles see `docs/solutionArchitecture.md` (Principles 4, 8, 9); for Persona API facts see `docs/implementation/slice2a-persona-flow-confirmation.md` and `docs/implementation/slice2a-persona-verification.md`.
 
 **Status:** Tenant steps below are for the user to perform by hand. Items marked **unverified** are either design assumptions awaiting a tenant test or Auth0 details not confirmed in Auth0 docs. The Action exists at `auth0Tenant/actions/age-verification/age-verification.js` and is deployed to the tenant. The inquiry-creation redirect described in Step 7 (create via the Persona API, redirect to the Auth0 integration endpoint) is the pending implementation; the checklist in Step 9 is run against it.
 
@@ -107,7 +107,7 @@ Notes:
 - Send the existing `refresh_token` settings (`rotation_type`, `expiration_type`, lifetimes) in the same PATCH if you are not sure PATCH merges the object; whether a partial `refresh_token` object preserves other fields is **unverified**. GET the client first and carry its values.
 - The Dashboard has a **Multi-Resource Refresh Token > Edit Configuration** section on the application page (shown in Auth0's My Account API docs). In this tenant it wrote the policies for both audiences; otherwise use the Management API.
 - Management API itself cannot be a policy audience (documented limitation).
-- **Deploy CLI support for `refresh_token.policies` is unverified.** Do not rely on `tenant.yaml` carrying it until tested (checklist item 12); treat the Management API call as the source of truth.
+- **Deploy CLI and `refresh_token.policies`:** the Deploy CLI exports `refresh_token.policies` on the client and its import schema accepts them, so `auth0Tenant/clients/Kitsune Storefront.json` carries both audiences. A dry run against the tenant shows them unchanged. Whether an applied import writes them is unverified (checklist item 12); the Management API call remains the source of truth until then.
 - An audience missing from the policies silently falls back; test explicitly (checklist item 9).
 
 ## Step 6: Action secrets
@@ -134,10 +134,10 @@ Template IDs are not sensitive; they are secrets only because Actions have no ot
 For the Action's redirect and `/continue` return:
 
 1. No Persona redirect-URI or allowed-domain configuration is part of the flow; nothing to add in the Persona dashboard for the return trip.
-2. The Action creates the inquiry through the Persona API (template ID for the threshold, `reference-id` = Auth0 `user_id`; mandatory, because the reference-id exists on an inquiry only if supplied at creation and `validateInquiry` rejects an inquiry without it). It stores the inquiry ID in transaction metadata, then calls `api.redirect.sendUserTo` to `https://withpersona.com/integrations/auth0-verify` with query params `inquiry-id` and `auth0-domain` (= `event.request.hostname`). Persona's endpoint returns the user to `https://<domain>/continue` with Auth0's `state`. The redirect is guarded by `api.redirect.canRedirect()`; the create call has a timeout and fails closed. Parameter names are hyphenated; wire detail in `docs/slice2a-persona-flow-confirmation.md`.
+2. The Action creates the inquiry through the Persona API (template ID for the threshold, `reference-id` = Auth0 `user_id`; mandatory, because the reference-id exists on an inquiry only if supplied at creation and `validateInquiry` rejects an inquiry without it). It stores the inquiry ID in transaction metadata, then calls `api.redirect.sendUserTo` to `https://withpersona.com/integrations/auth0-verify` with query params `inquiry-id` and `auth0-domain` (= `event.request.hostname`). Persona's endpoint returns the user to `https://<domain>/continue` with Auth0's `state`. The redirect is guarded by `api.redirect.canRedirect()`; the create call has a timeout and fails closed. Parameter names are hyphenated; wire detail in `docs/implementation/slice2a-persona-flow-confirmation.md`.
 3. Confirm both templates are in the environment matching the API key, and that both offer selfie, government ID and ConnectID (the 18+ template being the 16+ clone plus `connect_id_over_18`; see Prerequisites).
 4. How the Action decides pass or fail is defined by the `validateInquiry` rules and verification-set table in design note Decision 3 ("Level computation"), not restated here. How a government-ID verification is treated is set by the same per-verification rule in the design note (Decision 3, criterion G); no government-ID step is removed from the templates. Remaining Persona-side open items (design note Open Questions 4, 6, 7, 8) are resolved by the user's read-only inspection via `scripts/persona-inspect/`.
-5. Follow-up (not a commit blocker): the government-ID age check (`id_age_comparison`) must have its minimum age configured on the templates (16 on the 16+ template, 18 on the 18+ template) before government ID can be accepted, and an under-age government-ID run should be generated to see it fail. Checklist: `docs/slice2a-persona-verification.md`.
+5. Follow-up (not a commit blocker): the government-ID age check (`id_age_comparison`) must have its minimum age configured on the templates (16 on the 16+ template, 18 on the 18+ template) before government ID can be accepted, and an under-age government-ID run should be generated to see it fail. Checklist: `docs/implementation/slice2a-persona-verification.md`.
 
 ## Step 8: Deploy and bind the Action
 
@@ -180,7 +180,7 @@ exports.onExecutePostLogin = async (event, api) => {
 Deploy and bind:
 
 1. Dashboard: **Actions > Library > Build Custom** (trigger **Login / Post Login**), paste the content of `age-verification.js` as the Action code, add the Step 6 secrets, then **Deploy**.
-   Deploy CLI: wiring the Action into `auth0Tenant/` is not yet done. The Deploy CLI takes an Action as a code file referenced from `tenant.yaml` ([Deploy CLI](https://auth0.com/docs/deploy-monitor/deploy-cli-tool)); the documented examples show `actions:` entries with `name`, `code:` (a file path) and `supported_triggers` (`id: post-login`, `version: v3`). Not confirmed from the docs: the exact `tenant.yaml` shape for `runtime`, `secrets` and `deployed: true` on a plain Action (the pages found show `secrets` only under Action Modules, and `runtime`/`deployed` only as Management API fields). The Management API accepts the source in its `code` field ([Create an Action](https://auth0.com/docs/api/management/v2/actions/post-action)). Prefer `a0deploy import --dry-run` first against the confirmed tenant.
+   Deploy CLI: `auth0Tenant/` is a deployable Deploy CLI directory-format config (`a0deploy import -c <config.json> -i auth0Tenant`) holding the storefront client, the two resource servers, their client grants, the Age Verification Action (`actions/Age Verification.json`, referencing `actions/age-verification/age-verification.js`) with the post-login trigger binding (`triggers/triggers.json`, the Action is the only bound one), the database connection and the few tenant settings the flow relies on (`tenant.json`). Action secrets are keyword placeholders (`##PERSONA_API_KEY##`, `##PERSONA_TEMPLATE_ID_16PLUS##`, `##PERSONA_TEMPLATE_ID_18PLUS##`, `##VAULT_MIN_LEVEL##`) resolved from `AUTH0_KEYWORD_REPLACE_MAPPINGS` in the gitignored `auth0Tenant/.config.json`; see `auth0Tenant/example.config.json` for every key ([keyword replacement](https://auth0.com/docs/deploy-monitor/deploy-cli-tool/keyword-replacement)). `AUTH0_ALLOW_DELETE` stays `false` so a deploy never removes the other tenant objects. Preview first with `a0deploy import -c <config.json> -i auth0Tenant --dry-run` (read-only; it lists the tenant objects outside this config as `DELETE *`, which `AUTH0_ALLOW_DELETE: false` suppresses). The Deploy CLI exports resource servers with an `anonymous_user` subject-type policy (`deny_all`) that its own import schema rejects, so it is omitted from `resource-servers/`.
 2. **Actions > Triggers/Flows > Login**: drag the deployed Action into the flow and **Apply**. Only one age-verification Action must be bound (Step 0).
 
 ---
@@ -202,7 +202,7 @@ You run these. Every item is **unverified** until you run it and record the resu
 | 9 | Audience missing from `refresh_token.policies` | Record the fallback behaviour | unverified |
 | 10 | Stale cached token after verification | Whether the SDK cache serves a stale token and whether `refresh: true` fixes it | unverified |
 | 11 | `setAppMetadata` nested-merge, and visibility of Action writes in `event.user` mid-flow | Whole-`osa` write behaves as designed | unverified |
-| 12 | `refresh_token.policies` via Deploy CLI | Supported or not | unverified |
+| 12 | `refresh_token.policies` via Deploy CLI | Applied import writes both audiences (export and dry-run schema check pass) | unverified (apply not run) |
 | 13 | MRRT when the first login never requested the second audience | Token issued for second audience | unverified |
 | 14 | `returnTo` end-to-end | User returns to the originating page after verification | unverified |
 | 15 | Full Persona round trip (16+): complete selfie inquiry | `/continue` validated, `verifications[]` appended, claims minted, `/community` renders | unverified |
@@ -217,7 +217,7 @@ You run these. Every item is **unverified** until you run it and record the resu
 
 ## Step 10: Demo Reset - Management API access (demo only, optional)
 
-The Identity Inspector's "Demo Reset" section clears the signed-in user's own verification record so verification can be re-run. It calls the Auth0 Management API from the storefront with an existing machine-to-machine client; the rationale and boundary are in `docs/slice2a-design-note.md`. Without these steps the section's buttons answer "Demo Reset is not set up on this server" and nothing changes.
+The Identity Inspector's "Demo Reset" section clears the signed-in user's own verification record so verification can be re-run. It calls the Auth0 Management API from the storefront with an existing machine-to-machine client; the rationale and boundary are in `docs/implementation/slice2a-design-note.md`. Without these steps the section's buttons answer "Demo Reset is not set up on this server" and nothing changes.
 
 1. Dashboard > Applications > the existing M2M client > Settings > Advanced Settings > Grant Types: enable **Client Credentials**.
 2. Dashboard > Applications > APIs > **Auth0 Management API** > Machine to Machine Applications: authorize that client and grant the permissions `read:users` and `update:users`.
@@ -238,12 +238,12 @@ Free-tier Management API rate limits are low; Demo Reset disables its buttons wh
 - **Refresh returns the wrong audience or no token:** the audience is missing from `refresh_token.policies`, the API lacks Allow Skipping User Consent or Allow Offline Access, the app is not first-party, or `offline_access` was not requested at login. Policies for unknown audiences are silently ignored.
 - **Persona redirect loop:** `onContinuePostLogin` reads the inquiry ID only from `event.transaction.metadata` (the returning query string is ignored). Confirm the metadata was set before the redirect, only one age-verification Action is bound, and `onContinuePostLogin` is exported and deployed; check Action logs.
 - **User does not return to Auth0 after Persona:** check that `auth0-domain` equals `event.request.hostname` and that the inquiry ID was stored in transaction metadata before the redirect (Step 7).
-- **Persona API 401/400/404:** wrong key environment; missing `Persona-Version` header; endpoint must be `https://api.withpersona.com/api/v1/inquiries/{id}?include=verifications` (`docs/slice2a-persona-flow-confirmation.md`).
+- **Persona API 401/400/404:** wrong key environment; missing `Persona-Version` header; endpoint must be `https://api.withpersona.com/api/v1/inquiries/{id}?include=verifications` (`docs/implementation/slice2a-persona-flow-confirmation.md`).
 - **No `osa/claims` on a token:** you are inspecting the ID token (it carries only `osa/record`), or the token came from a request that matched no gated scope and was minted from an empty record (claims all false is correct for a never-verified user).
 - **Redirect on a refresh:** impossible by design; the Trigger rule must exclude `oauth2-refresh-token`. If seen, the protocol check is wrong.
 
 ## References
 
-- `docs/slice2a-design-note.md`; `docs/solutionArchitecture.md` Principles 4, 8, 9
-- `docs/slice2a-persona-flow-confirmation.md`; `docs/slice2a-persona-verification.md`
+- `docs/implementation/slice2a-design-note.md`; `docs/solutionArchitecture.md` Principles 4, 8, 9
+- `docs/implementation/slice2a-persona-flow-confirmation.md`; `docs/implementation/slice2a-persona-verification.md`
 - Auth0: [Handling Scopes in Actions](https://auth0.com/docs/customize/actions/handling-scopes-in-actions), [Post-Login API object](https://auth0.com/docs/actions/reference/post-login/post-login-api-object), [Post-Login event object](https://auth0.com/docs/actions/reference/post-login/post-login-event-object), [MRRT](https://auth0.com/docs/secure/tokens/refresh-tokens/multi-resource-refresh-token), [Redirect with Actions](https://auth0.com/docs/customize/actions/flows-and-triggers/login-flow/redirect-with-actions), [API settings](https://auth0.com/docs/get-started/apis/api-settings)

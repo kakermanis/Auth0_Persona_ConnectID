@@ -2,7 +2,7 @@
  * storefront/app/community/communityCopy.ts
  *
  * The one home for the Community Lounge interstitial copy, shared by the
- * feed page and the post page (docs/slice2b-design-note.md Decision 1).
+ * feed page and the post page (docs/implementation/slice2b-design-note.md Decision 1).
  */
 import type { GatedAreaCopy } from "@/components/GatedAreaPage";
 

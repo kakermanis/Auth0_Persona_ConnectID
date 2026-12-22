@@ -3,7 +3,7 @@
  * POST /api/cart — adds an item to the calling session's own cart.
  *
  * Structural defense-in-depth requirement (docs/solutionArchitecture.md
- * Principle 5, docs/slice1a-design-note.md "View and purchase share one
+ * Principle 5, docs/implementation/slice1a-design-note.md "View and purchase share one
  * gate"): POST accepts ONLY a catalogItemId + quantity in the request
  * body. It does NOT accept a client-supplied price/name/anything else that
  * could stand in for the catalog record. The route resolves the item by

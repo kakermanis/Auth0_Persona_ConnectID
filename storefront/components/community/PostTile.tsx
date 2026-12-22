@@ -1,7 +1,7 @@
 /**
  * storefront/components/community/PostTile.tsx
  *
- * One feed tile (docs/slice2b-design-note.md Decision 1): a plain Link into
+ * One feed tile (docs/implementation/slice2b-design-note.md Decision 1): a plain Link into
  * the post, no client code. Server component.
  */
 import Link from "next/link";

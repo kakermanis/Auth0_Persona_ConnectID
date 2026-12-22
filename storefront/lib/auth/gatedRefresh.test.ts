@@ -1,6 +1,6 @@
 /**
  * Unit tests for gatedRefresh.ts (pure) and for proxy.ts's gated token
- * refresh (docs/slice2a-design-note.md Decision 2, end-to-end step 1).
+ * refresh (docs/implementation/slice2a-design-note.md Decision 2, end-to-end step 1).
  */
 import { test, mock, before, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";

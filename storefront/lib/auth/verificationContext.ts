@@ -3,7 +3,7 @@
  *
  * *** NOT lib/store *** — this is the caller-side helper that constructs a
  * VerificationContext from the verification guard, per
- * docs/slice1a-design-note.md ("Catalog data"), docs/slice3b-design-note.md
+ * docs/implementation/slice1a-design-note.md ("Catalog data"), docs/implementation/slice3b-design-note.md
  * Decision 3 and docs/solutionArchitecture.md Principle 5 (defense-in-depth):
  * the VerificationContext is built from what the guard
  * (lib/auth/session.ts#resolveVerification) says this session holds, and

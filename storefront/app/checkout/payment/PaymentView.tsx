@@ -3,7 +3,7 @@
 /**
  * storefront/app/checkout/payment/PaymentView.tsx
  *
- * Mock payment/confirmation step (Slice 1.5, docs/slice1_5-notes.md
+ * Mock payment/confirmation step (Slice 1.5, docs/implementation/slice1_5-notes.md
  * Decision 2). This is the seam a future CIBA integration will slot into:
  * today, "Confirm Payment" immediately calls POST /api/checkout/confirm;
  * later, this same button press would kick off an out-of-band push +

@@ -4,7 +4,7 @@
  *
  * ONE documented, demo-only exception: lib/demoReset/managementClient.ts calls
  * the Auth0 Management API so the "Demo Reset" panel section can clear the
- * logged-in user's own verification metadata (see docs/slice2a-design-note.md).
+ * logged-in user's own verification metadata (see docs/implementation/slice2a-design-note.md).
  * It is allowlisted by exact path for the Management API rule only.
  */
 import { test } from "node:test";
